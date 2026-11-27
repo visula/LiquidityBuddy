@@ -174,17 +174,7 @@ $(document).ready(function(){
             }
         }
 
-        var today = new Date().toISOString().slice(0, 10);
-        var scheduled_info = '';
-
-        if($('#schedule-payment-checkbox').is(':checked')){
-            scheduled_info = {
-                start_date : $('#payment-plan-start-date').val() || today,
-                period: ($('#payment-plan-type').val() != 'I') ? $('#scheduled-payment-period').val() : 1,
-                schedule_type: $('#payment-plan-type').val() || 'I',
-                make_initial_payment: $('#init-payment').is(':checked') ? 1 : 0
-            };
-        }
+        var schedule = LB.Schedule.readBlock();
 
         var $purchase = $('#purchase');
 
@@ -197,7 +187,7 @@ $(document).ready(function(){
             budget: $purchase.find('#budget-list').val(),
             shop: $purchase.find('#shop-list').val(),
             item_list: (item_list.length > 0) ? item_list : '',
-            scheduled_info: scheduled_info
+            schedule: schedule
         }, function () {
             window.location.reload();
         }, null, $(this));

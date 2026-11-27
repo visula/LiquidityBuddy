@@ -1,3 +1,4 @@
+<script type="text/javascript" charset="utf8" src="<?= base_url('assets/js/shared/schedule.js') ?>"></script>
 <script type="text/javascript" charset="utf8" src="<?= base_url('assets/js/transaction/other.js') ?>"></script>
 <div class="col-12 mb-3" id="schedule-payment-section">
     <div class="form-check">

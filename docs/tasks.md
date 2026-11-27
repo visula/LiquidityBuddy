@@ -69,6 +69,26 @@ Owner: **Me** (the assistant, on request) · **You** (a decision or an action on
 
 ---
 
+## Payment plan integration (approved plan, 11 Nov 2026)
+
+Done in code, lint and route checks only (no database probe, Docker was down):
+- Phase 1: plan direction on create; `installmentAmounts`; settle accepts category/link; cash flow includes `S`, excludes `C`.
+- Phase 2: Payment Plans list and detail pages, routes, menu.
+- Phase 3: dues tab links to the plan.
+- Phase 4: cancel (keeps paid installments; nothing reversed).
+- Phase 5: reschedule of the unpaid remainder (simple form on the detail page).
+
+Done since (15 Nov): phase 6 (one schedule payload, shared reader; markup unchanged), phase 7 (recurring rules as
+plans), phase 9 cash flow transfers bucket. A rolled-back probe against the live database passed 22 checks.
+
+Open:
+- **V-PP2** Browser check of the list, detail page, both actions, and the three schedule forms.
+- **PP6b** Replace the three schedule form markups with one shared partial (the payload and reader are shared; the markup is not yet).
+- **PP8** Phase 8: scheduled transfers. Migration prepared at `DBBackup/Migrations/2026_11_15_paymentplan_accounts.sql` (four nullable columns on `paymentplan`), **not applied**. Needs a backup and your approval before it runs. The transfer code itself is not written yet.
+- **PP9** Full docs pass: `docs/architecture.md` recurring section, `docs/rules.md`, `docs/PAYMENT_METHODS.md`.
+- **DATA-1** 13 open purchase payables with due date `0000-00-00` (oldest 2024). Set a date or cancel them: your decision.
+- **PP-deviation** `PaymentPlanService` extends `PurchaseService`, not `PaymentService`; detail is a page, not an offcanvas.
+
 ## External review (q.md, 2 Nov 2026)
 
 An outside review of GitHub `main` listed 40 items. It names a branch

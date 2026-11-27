@@ -56,7 +56,11 @@
                                     <?php } ?>
                                 </td>
                                 <td>
-                                    <?= esc($due['PaymentPlanDescription']) ?>
+                                    <?php if ($due['PaymentPlanLink'] !== 'planitem') { ?>
+                                        <a href="<?= base_url('payment-plans/' . $due['PaymentPlanSessionID']) ?>"><?= esc($due['PaymentPlanDescription']) ?></a>
+                                    <?php } else { ?>
+                                        <?= esc($due['PaymentPlanDescription']) ?>
+                                    <?php } ?>
                                     <small class="text-muted">(<?= esc($due['PaymentPlanLink'] === 'planitem' ? 'Monthly plan' : ucfirst($due['PaymentPlanLink'])) ?>)</small>
                                     <?php if ($due['Direction'] === 'TRANSFER') { ?>
                                         <br><small class="text-muted">&rarr; <?= esc($due['ToAccountName'] ?? 'no account set') ?></small>

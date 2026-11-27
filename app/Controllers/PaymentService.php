@@ -954,8 +954,9 @@ class PaymentService extends AccountService
         }
 
         $settlement = ($amount >= $totalOutstanding) ? 'FULL' : 'PARTIAL';
-        $linkType = (count($plans) === 1) ? 'paymentplan' : 'payable';
-        $linkID = (count($plans) === 1) ? $plans[0] : null;
+        // a caller may name its own link (recurring rules, transfers) and category
+        $linkType = $r['link_type'] ?? ((count($plans) === 1) ? 'paymentplan' : 'payable');
+        $linkID = $r['link_id'] ?? ((count($plans) === 1) ? $plans[0] : null);
 
         // A transfer runs the internal transaction process: the transfer kind and channel, and the bank's charge
         if ($direction === 'TRANSFER') {
@@ -982,7 +983,7 @@ class PaymentService extends AccountService
             'method'      => $r['method'] ?? '',
             'budget'      => $r['budget'] ?? '',
             'amount'      => $amount,
-            'category'    => 'settlement',
+            'category'    => $r['category'] ?? 'settlement',
             'settlement'  => $settlement,
             'link_type'   => $linkType,
             'link_id'     => $linkID,

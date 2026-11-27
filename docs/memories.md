@@ -5,6 +5,50 @@ each section. Commit hashes are on branch `feature/monthly-payment-plan`. Last u
 
 ---
 
+## 2026-11-15 — Payment plan integration, phases 6, 7 and 9 (not committed)
+
+- **One schedule payload** (phase 6): purchase, expense and income send `schedule: {type, period, startdate,
+  initial_payment}`, read by `LB.Schedule` (`public/assets/js/shared/schedule.js`). The form markup is unchanged.
+  The server accepts it and the older `scheduled_info` / `collection_plan` keys (`PurchaseService::canonicalSchedule`).
+  Checked: shared and legacy payloads normalise identically. Form ids and markup are unchanged, so the replacement
+  of the three UIs is only partial.
+- **Recurring rules are plans** (phase 7): each rule has a plan (`paymentplanlink = 'recurring'`) with one open payable
+  for its next occurrence (`RecurringPayments::syncRecurringPlan`). A due occurrence settles through `settlePayables`
+  with the rule's category, so it is in the dues model. A payment settled by hand is not charged again.
+  Pausing, ending or deleting a rule cancels its open unpaid payable.
+- **Cash flow** has a transfers bucket (phase 9): TRANSFER plan dues are shown per month and kept out of income and spending.
+- **Verified:** a rolled-back probe against the live database (22 checks, all passing). It covered cancel with
+  full / part / no payments, reschedule sums and past-date rejection, the plan list totals, recurring creation,
+  the hand-settled occurrence guard, the cash flow bucket, and both pages rendering. Live counts were unchanged afterwards.
+- **Not done:** phase 8 (scheduled transfers) needs a migration, so it waits for your approval after a backup.
+  The full docs pass is partial.
+- **Data finding:** 13 open purchase payables have due date `0000-00-00` (oldest from 2024). They show in the dues list and
+  need a decision: set a date or cancel them.
+
+## 2026-11-11 — Payment plan integration (phases 1–5 and 3; not committed)
+
+- **Plan direction is written on create** (`PurchaseService::paymentPlanInitProccess`), so new plans no longer
+  depend on the `COALESCE` guess. Old rows keep the fallback.
+- **Installment split** moved to `PurchaseService::installmentAmounts()`; the last installment absorbs the
+  rounding remainder (unchanged result).
+- **`settlePayables` accepts a caller category and link** (`category`, `link_type`, `link_id`), for recurring
+  rules later.
+- **Cash flow** includes settled plans (`S`) as history and excludes cancelled plans (`C`) and payables.
+- **Payment Plans page** (`/payment-plans`, menu under Transactions): every plan with status, installments,
+  paid, outstanding, next due and a link to its source. Detail page at `/payment-plans/{id}`.
+- **Cancel** (`PaymentPlanService::cancelPlan`): unpaid installments become `C`; a part-paid one keeps what was
+  paid and drops the rest; the plan becomes `C`. Paid amounts and payments are never changed; nothing is reversed.
+- **Reschedule** (`PaymentPlanService::reschedulePlan`): the unpaid remainder is re-split into a new schedule
+  (untouched unpaid installments deleted, part-paid ones trimmed). Pays nothing; first due must be today or later.
+- **Ledger status `CANCELLED`** for a purchase whose plans are all cancelled.
+- **Dues tab** links each plan description to its detail page.
+- **Decisions:** `PaymentPlanService` extends `PurchaseService` (it needs `normaliseSchedule`). Detail is a page,
+  not an offcanvas. Error ids 0094–0098 are used; 0095 covers "not cancellable", "nothing unpaid" and
+  "nothing to reschedule". `cancelledat` was not added: status `C` already marks cancellation.
+- **Not done in this pass:** shared schedule form (phase 6), recurring rules as plans (phase 7), scheduled
+  transfers and their migration (phase 8), and the cash flow transfer bucket.
+- **Not verified:** no database probe ran because Docker was not running. Lint and route checks passed.
+
 ## 2026-10-30 — Purchase history, source labels, cash flow (commit `4e63ea6`)
 
 - **Purchase ledger.** `ReportService::purchaseLedger()` gives each purchase its payments

@@ -63,6 +63,7 @@
                         'SCHEDULED' => ['Scheduled', 'bg-info text-dark'],
                         'PART_PAID' => ['Part paid', 'bg-warning text-dark'],
                         'PAID' => ['Paid', 'bg-success'],
+                        'CANCELLED' => ['Cancelled (unpaid part dropped)', 'bg-dark'],
                     ][$ledger['Status']];
                     $installmentLabel = ['S' => ['Settled', 'bg-success'], 'T' => ['Part paid', 'bg-warning text-dark'], 'P' => ['Due', 'bg-secondary']];
                 ?>

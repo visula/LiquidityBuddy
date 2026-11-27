@@ -43,16 +43,7 @@ $(document).ready(function(){
             external_pay_type = 'C';
         }
 
-        var scheduled_info = '';
-
-        if($('#schedule-payment-checkbox').is(':checked')){
-            scheduled_info = {
-                start_date : $('#payment-plan-start-date').val() || today,
-                period: ($('#payment-plan-type').val() != 'I') ? $('#scheduled-payment-period').val() : 1,
-                schedule_type: $('#payment-plan-type').val() || 'I',
-                make_initial_payment: $('#init-payment').is(':checked') ? 1 : 0
-            };
-        }
+        var schedule = LB.Schedule.readBlock();
 
         LB.post('js-request/payment/expense', {
             amount: amount.toFixed(2),
@@ -61,7 +52,7 @@ $(document).ready(function(){
             payment_method: LB.paymentMethodOf($external),
             reference: $external.find('#reference').val(),
             budget: $external.find('#budget-list').val(),
-            scheduled_info: scheduled_info,
+            schedule: schedule,
             external_pay_type: external_pay_type,
             external_data_list: external_data_list
         }, function () {

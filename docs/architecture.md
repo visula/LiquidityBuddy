@@ -116,6 +116,31 @@ Spec: [plans/MONTHLY_PAYMENT_PLAN.md](plans/MONTHLY_PAYMENT_PLAN.md). User guide
 
 ---
 
+### 4a. Payment plan lifecycle (added 2026-11-11)
+
+`PaymentPlanService` (extends `PurchaseService`) owns plans as a whole: `planList`, `planDetail`,
+`cancelPlan`, `reschedulePlan`. Served by `PaymentPlanController` at `/payment-plans`.
+
+```
+paymentplan.status:  A active ──settled, no P/T left──▶ S settled
+                     A ──cancelPlan──▶ C cancelled
+                     S ──reschedulePlan (unpaid left)──▶ A
+payable.status:      P pending, T part paid, S settled, C cancelled
+cancelPlan:          P/T with paid = 0 → C;  P/T with paid > 0 → dueamount = paid, S
+reschedulePlan:      P/T with paid = 0 → deleted;  paid > 0 → trimmed to paid;  new P rows for the remainder
+```
+
+Paid amounts, `duepaid` rows and payments are never changed. Only the unpaid remainder moves.
+
+**Recurring rules** (`Traits/RecurringPayments.php`) are plans too: `paymentplanlink = 'recurring'`, with one
+open payable for the rule's next occurrence. `syncRecurringPlan` keeps that payable in step with the rule.
+When an occurrence is due, it is settled through `settlePayables` (link `recurring`, the rule's category).
+If the occurrence was already settled by hand, it is advanced without a second charge. Pausing, ending or
+deleting a rule cancels its open unpaid payable.
+
+**Request payload:** purchase, expense and income send `schedule: {type, period, startdate, initial_payment}`
+(`LB.Schedule.read`). The older `scheduled_info` and `collection_plan` keys still work.
+
 ## 5. Accounts, cards and bank products
 
 - **Account**: `accounttype` (CASH, SAVINGS, CURRENT, FIXED_DEPOSIT, CREDIT_CARD, WALLET, OTHER),

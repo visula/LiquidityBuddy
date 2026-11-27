@@ -119,9 +119,38 @@ class PurchaseService extends PaymentService
         return ['success' => true, 'data' => $purchaseInfo];
     }
 
-    /** Normalise the scheduled_info posted by the forms; null when the payment is not scheduled. */
+    /**
+     * The schedule the shared form sends: {schedule: {type, period, startdate, initial_payment}}.
+     * The older forms sent scheduled_info or collection_plan; both still work.
+     */
+    protected function scheduleInput(array $request)
+    {
+        return $request['schedule'] ?? $request['scheduled_info'] ?? $request['collection_plan'] ?? '';
+    }
+
+    /** Map the shared payload's keys onto the names the schedule code uses; other input is returned unchanged. */
+    protected function canonicalSchedule($raw): array
+    {
+        if(!is_array($raw)){
+            return [];
+        }
+
+        $map = ['type' => 'schedule_type', 'startdate' => 'start_date', 'initial_payment' => 'make_initial_payment'];
+
+        foreach ($map as $shared => $legacy) {
+            if(isset($raw[$shared]) && !isset($raw[$legacy])){
+                $raw[$legacy] = $raw[$shared];
+            }
+        }
+
+        return $raw;
+    }
+
+    /** Normalise the schedule posted by the forms; null when the payment is not scheduled. */
     protected function normaliseSchedule($raw)
     {
+        $raw = $this->canonicalSchedule($raw);
+
         if(!is_array($raw) || $raw === []){
             return null;
         }
@@ -138,6 +167,19 @@ class PurchaseService extends PaymentService
             'start_date' => $this->validDate($raw['start_date'] ?? '') ?? date('Y-m-d'),
             'make_initial_payment' => filter_var($raw['make_initial_payment'] ?? false, FILTER_VALIDATE_BOOLEAN)
         ];
+    }
+
+    /**
+     * Split an amount into $period installments in cents. The last installment absorbs
+     * the rounding remainder, so the parts always add up exactly to $amount.
+     */
+    protected function installmentAmounts(float $amount, int $period): array
+    {
+        $installment = floor($amount / $period * 100) / 100;
+        $parts = array_fill(0, $period, $installment);
+        $parts[$period - 1] = round($amount - $installment * ($period - 1), 2);
+
+        return $parts;
     }
 
     /**
@@ -175,6 +217,7 @@ class PurchaseService extends PaymentService
             'PaymentPlanStatus' => 'A',
             'PaymentPlanDescription' => mb_substr((string) $description, 0, 100),
             'PaymentPlanAmount' => $amount,
+            'PaymentPlanDirection' => ($link === 'income') ? 'IN' : 'OUT',
             'UserSessionID' => $userID
         ]);
 
@@ -195,12 +238,11 @@ class PurchaseService extends PaymentService
         $planInfo['Payables'] = [];
 
         if($period > 0){
-            $installment = floor($amount / $period * 100) / 100;
+            $dueAmounts = $this->installmentAmounts($amount, $period);
 
             for ($no = 0; $no < $period; $no++) {
                 $due_date = $this->addPeriod($start_date, $type, $no);
-                // last installment absorbs the rounding remainder
-                $dueAmount = ($no === $period - 1) ? round($amount - $installment * ($period - 1), 2) : $installment;
+                $dueAmount = $dueAmounts[$no];
 
                 $newPayable = $this->insertDatatoDB('payable', [
                     'PaymentPlanSessionID' => $planInfo['PaymentPlanSessionID'],

@@ -107,6 +107,7 @@ class MainService extends BlueprintService
                         ['ID' => 'recurring-list', 'Title' => 'Recurring', 'Icon' => 'arrow-repeat', 'Link' => '/recurring/list'],
                         ['ID' => 'payment-history', 'Title' => 'Payment history', 'Icon' => 'clock-history', 'Link' => '/payment/history'],
                         ['ID' => 'cashflow', 'Title' => 'Cash flow', 'Icon' => 'graph-up', 'Link' => '/payment/cashflow'],
+                        ['ID' => 'payment-plans', 'Title' => 'Payment plans', 'Icon' => 'calendar-check', 'Link' => '/payment-plans'],
                     ],
                 ],
                 'MonthlyPlan' => [

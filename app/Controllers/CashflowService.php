@@ -23,7 +23,7 @@ class CashflowService extends PaymentService
 
         for ($month = $first; $month <= $last; $month = date('Y-m-01', strtotime($month . ' +1 month'))) {
             $ym = substr($month, 0, 7);
-            $series[$ym] = ['ym' => $ym, 'inflow' => 0.0, 'outflow' => 0.0, 'dues' => 0.0, 'expected' => 0.0];
+            $series[$ym] = ['ym' => $ym, 'inflow' => 0.0, 'outflow' => 0.0, 'dues' => 0.0, 'expected' => 0.0, 'transfers' => 0.0];
         }
 
         // Actual money in/out. Transfers between the user's own accounts are not income or spending:
@@ -55,7 +55,8 @@ class CashflowService extends PaymentService
             ->select("DATE_FORMAT(p.duedate, '%Y-%m') AS ym, COALESCE(pp.direction, IF(pp.paymentplanlink = 'income', 'IN', 'OUT')) AS Direction, SUM(p.dueamount) AS Planned", false)
             ->join('paymentplan pp', 'pp.sessionid = p.paymentplansessionid')
             ->where('pp.usersessionid', $userID)
-            ->where('pp.status', 'A')
+            // active and settled plans count (settled ones are history); cancelled plans and payables do not
+            ->whereIn('pp.status', ['A', 'S'])
             ->whereIn('p.status', ['P', 'T', 'S'])
             ->where('p.duedate >=', $first)
             ->where('p.duedate <=', $last)
@@ -69,12 +70,15 @@ class CashflowService extends PaymentService
 
             if ($due['Direction'] === 'OUT') {
                 $series[$due['ym']]['dues'] += (float) $due['Planned'];
+            } elseif ($due['Direction'] === 'TRANSFER') {
+                // moves money between the user's own accounts: shown, but not income or spending
+                $series[$due['ym']]['transfers'] += (float) $due['Planned'];
             } elseif ($due['Direction'] === 'IN') {
                 $series[$due['ym']]['expected'] += (float) $due['Planned'];
             }
         }
 
-        $totals = ['inflow' => 0.0, 'outflow' => 0.0, 'dues' => 0.0, 'expected' => 0.0];
+        $totals = ['inflow' => 0.0, 'outflow' => 0.0, 'dues' => 0.0, 'expected' => 0.0, 'transfers' => 0.0];
         $rows = [];
 
         foreach ($series as $row) {

@@ -92,10 +92,13 @@ class ReportService extends PaymentService
     {
         $db = $this->db();
 
-        $planIDs = array_column($db->table('paymentplan')
-            ->select('sessionid')
+        $plans = $db->table('paymentplan')
+            ->select('sessionid, status')
             ->where(['usersessionid' => $userID, 'paymentplanlink' => 'purchase', 'paymentplansessionid' => $purchaseID])
-            ->get()->getResultArray(), 'sessionid');
+            ->get()->getResultArray();
+        $planIDs = array_column($plans, 'sessionid');
+        // every plan of the purchase was cancelled (its unpaid part dropped)
+        $cancelled = $plans !== [] && array_unique(array_column($plans, 'status')) === ['C'];
 
         $installments = $planIDs === [] ? [] : $db->table('payable')
             ->select('sessionid AS PayableSessionID, duedate AS DueDate, dueamount AS DueAmount, paidamount AS PaidAmount, status AS PayableStatus')
@@ -146,7 +149,9 @@ class ReportService extends PaymentService
             }
         }
 
-        if($payments === [] && $installments === []){
+        if($cancelled){
+            $status = 'CANCELLED';
+        }elseif($payments === [] && $installments === []){
             $status = 'UNLINKED';
         }elseif($outstanding > 0.004){
             $status = ($installments !== []) ? 'SCHEDULED' : 'PART_PAID';

@@ -62,6 +62,7 @@
                             <th class="text-end">Money in</th>
                             <th class="text-end">Money out</th>
                             <th class="text-end">Planned dues</th>
+                            <th class="text-end" title="Moves between your own accounts; not income or spending">Transfers</th>
                             <th class="text-end">Expected income</th>
                             <th class="text-end" title="Planned dues as a share of expected income">Dues rate</th>
                             <th class="text-end" title="Money out as a share of money in">Out / in</th>
@@ -74,6 +75,7 @@
                                 <td class="text-end"><?= number_format($row['inflow'], 2) ?></td>
                                 <td class="text-end"><?= number_format($row['outflow'], 2) ?></td>
                                 <td class="text-end"><?= number_format($row['dues'], 2) ?></td>
+                                <td class="text-end text-muted"><?= number_format($row['transfers'], 2) ?></td>
                                 <td class="text-end"><?= number_format($row['expected'], 2) ?></td>
                                 <td class="text-end <?= $row['dues_rate'] !== null && $row['dues_rate'] > 100 ? 'text-danger fw-bold' : '' ?>"><?= $row['dues_rate'] === null ? '–' : number_format($row['dues_rate'], 1) . '%' ?></td>
                                 <td class="text-end <?= $row['outflow_rate'] !== null && $row['outflow_rate'] > 100 ? 'text-danger fw-bold' : '' ?>"><?= $row['outflow_rate'] === null ? '–' : number_format($row['outflow_rate'], 1) . '%' ?></td>

@@ -161,6 +161,7 @@ trait RecurringPayments
             return $this->paymentError('0005', 'Recurring', 'The recurring transaction could not be saved.');
         }
 
+        $this->syncRecurringPlan($userID, $this->recurringRow($userID, $row['sessionid']));
         $posted = $this->postDueRecurring($userID, $row['sessionid']);
 
         return ['success' => true, 'data' => ['RecurringSessionID' => $row['sessionid'], 'Posted' => $posted]];
@@ -233,9 +234,96 @@ trait RecurringPayments
         $update['updateddatetime'] = time();
         $this->db()->table('recurring')->set($update)->where('sessionid', $rule['sessionid'])->where('usersessionid', $userID)->update();
 
+        $this->syncRecurringPlan($userID, $this->recurringRow($userID, $rule['sessionid']));
         $posted = (($update['status'] ?? '') === 'A') ? $this->postDueRecurring($userID, $rule['sessionid']) : 0;
 
         return ['success' => true, 'data' => ['RecurringSessionID' => $rule['sessionid'], 'Posted' => $posted]];
+    }
+
+    /**
+     * Every rule is a plan (paymentplanlink = 'recurring', paymentplansessionid = rule id) with
+     * one open payable: its next occurrence. This creates the plan and that payable when missing,
+     * keeps the payable's amount in step with the rule, and cancels any other unpaid payable.
+     * Paid amounts are never reduced: a part-paid payable that is no longer wanted keeps what was paid.
+     */
+    protected function syncRecurringPlan(string $userID, array $rule): void
+    {
+        $db = $this->db();
+        $now = time();
+
+        $plan = $db->table('paymentplan')->select('sessionid')
+            ->where(['usersessionid' => $userID, 'paymentplanlink' => 'recurring', 'paymentplansessionid' => $rule['sessionid']])
+            ->get()->getRowArray();
+
+        if ($plan === null) {
+            $db->table('paymentplan')->insert([
+                'paymentplanlink'      => 'recurring',
+                'paymentplansessionid' => $rule['sessionid'],
+                'paymentplan'          => 'M',
+                'period'               => 0,
+                'rate'                 => 0,
+                'startdate'            => $rule['startdate'],
+                'startdatetime'        => strtotime($rule['startdate']),
+                'enddate'              => $rule['startdate'],
+                'enddatetime'          => strtotime($rule['startdate']),
+                'createddatetime'      => $now,
+                'updateddatetime'      => $now,
+                'usersessionid'        => $userID,
+                'status'               => 'A',
+                'description'          => mb_substr((string) $rule['description'], 0, 100),
+                'amount'               => 0,
+                'direction'            => $rule['direction'],
+            ]);
+
+            $plan = $db->table('paymentplan')->select('sessionid')->where('id', $db->insertID())->get()->getRowArray();
+        }
+
+        $planID = $plan['sessionid'];
+        $db->table('paymentplan')->set([
+            'description'     => mb_substr((string) $rule['description'], 0, 100),
+            'direction'       => $rule['direction'],
+            'status'          => ($rule['status'] === 'D') ? 'C' : 'A',
+            'updateddatetime' => $now,
+        ])->where('sessionid', $planID)->update();
+
+        $wanted = ($rule['status'] === 'A') ? $rule['nextduedate'] : null;
+        $payables = $db->table('payable')->select('sessionid, duedate, dueamount, paidamount, status')
+            ->where('paymentplansessionid', $planID)->get()->getResultArray();
+        $hasWanted = false;
+
+        foreach ($payables as $payable) {
+            if ($payable['duedate'] === $wanted && in_array($payable['status'], ['P', 'T', 'S'], true)) {
+                $hasWanted = true;
+
+                if ($payable['status'] === 'P' && (float) $payable['dueamount'] !== (float) $rule['amount']) {
+                    $db->table('payable')->set(['dueamount' => $rule['amount'], 'updateddatetime' => $now])->where('sessionid', $payable['sessionid'])->update();
+                }
+                continue;
+            }
+
+            if (! in_array($payable['status'], ['P', 'T'], true)) {
+                continue;
+            }
+
+            if ((float) $payable['paidamount'] > 0) {
+                $db->table('payable')->set(['dueamount' => $payable['paidamount'], 'status' => 'S', 'updateddatetime' => $now])->where('sessionid', $payable['sessionid'])->update();
+            } else {
+                $db->table('payable')->set(['status' => 'C', 'updateddatetime' => $now])->where('sessionid', $payable['sessionid'])->update();
+            }
+        }
+
+        if ($wanted !== null && ! $hasWanted) {
+            $db->table('payable')->insert([
+                'paymentplansessionid'   => $planID,
+                'duedate'                => $wanted,
+                'duedatetime'            => strtotime($wanted),
+                'dueamount'              => $rule['amount'],
+                'paidamount'             => 0,
+                'status'                 => 'P',
+                'createddatetime'        => $now,
+                'updateddatetime'        => $now,
+            ]);
+        }
     }
 
     /**
@@ -295,27 +383,39 @@ trait RecurringPayments
 
             if ($rule['enddate'] !== null && $rule['nextduedate'] > $rule['enddate']) {
                 $this->db()->table('recurring')->set(['status' => 'E', 'updateddatetime' => time()])->where('sessionid', $recurringID)->update();
+                $this->syncRecurringPlan($userID, $this->recurringRow($userID, $recurringID) ?? $rule);
                 return ['success' => true, 'posted' => false];
             }
 
-            $paid = $this->recordPayment($userID, [
-                'direction'         => $rule['direction'],
-                'account'           => $rule['accountsessionid'],
-                'method'            => $rule['paymentmethodsessionid'] ?? '',
-                'budget'            => $rule['budgetsessionid'] ?? '',
-                'amount'            => $rule['amount'],
-                'category'          => $rule['category'],
-                'settlement'        => 'FULL',
-                'link_type'         => 'recurring',
-                'link_id'           => $recurringID,
-                'description'       => $rule['description'],
-                'date'              => $rule['nextduedate'],
-                'allow_over_budget' => true,
-            ]);
+            // The occurrence is the rule's open payable, settled through the normal dues path.
+            // If it was already settled by hand (Dues tab), it is not charged again.
+            $this->syncRecurringPlan($userID, $rule);
+            $due = $this->db()->table('payable p')
+                ->select('p.sessionid, p.status')
+                ->join('paymentplan pp', 'pp.sessionid = p.paymentplansessionid')
+                ->where(['pp.paymentplanlink' => 'recurring', 'pp.paymentplansessionid' => $recurringID, 'pp.usersessionid' => $userID, 'p.duedate' => $rule['nextduedate']])
+                ->whereIn('p.status', ['P', 'T'])
+                ->get()->getRowArray();
 
-            if (isset($paid['error_id'])) {
-                $error = $paid;
-                return $paid;
+            if ($due !== null) {
+                $paid = $this->settlePayables($userID, [
+                    'payable_ids'       => [$due['sessionid']],
+                    'mode'              => 'full',
+                    'account'           => $rule['accountsessionid'],
+                    'method'            => $rule['paymentmethodsessionid'] ?? '',
+                    'budget'            => $rule['budgetsessionid'] ?? '',
+                    'description'       => $rule['description'],
+                    'date'              => $rule['nextduedate'],
+                    'category'          => $rule['category'],
+                    'link_type'         => 'recurring',
+                    'link_id'           => $recurringID,
+                    'allow_over_budget' => true,
+                ]);
+
+                if (isset($paid['error_id'])) {
+                    $error = $paid;
+                    return $paid;
+                }
             }
 
             // Calendar-correct: always step from the start date (31 Jan -> 28 Feb -> 31 Mar)
@@ -331,6 +431,9 @@ trait RecurringPayments
                 'lasterror'       => null,
                 'updateddatetime' => time(),
             ])->where('sessionid', $recurringID)->update();
+
+            // the rule now points at its next occurrence: give that one its open payable
+            $this->syncRecurringPlan($userID, $this->recurringRow($userID, $recurringID) ?? $rule);
 
             return ['success' => true, 'posted' => true];
         });

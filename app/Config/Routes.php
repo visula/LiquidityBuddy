@@ -79,6 +79,12 @@ $routes->post('/js-request/payment/settle', 'PurchaseController::duedTransaction
 $routes->get('/payment-method/list', 'PaymentController::paymentMethodPage');
 $routes->get('/payment/history', 'PaymentController::paymentHistoryPage');
 $routes->get('/payment/cashflow', 'PaymentController::cashflowPage');
+
+// Payment plans as a whole: list, detail, cancel and reschedule (PaymentPlanService)
+$routes->get('/payment-plans', 'PaymentPlanController::index');
+$routes->get('/payment-plans/(:segment)', 'PaymentPlanController::detail/$1');
+$routes->post('/js-request/payment-plans/cancel', 'PaymentPlanController::cancel');
+$routes->post('/js-request/payment-plans/reschedule', 'PaymentPlanController::reschedule');
 $routes->post('/js-request/payment-method/create', 'PaymentController::createPaymentMethod');
 $routes->post('/js-request/payment-method/update', 'PaymentController::updatePaymentMethod');
 $routes->post('/js-request/payment-method/delete', 'PaymentController::deletePaymentMethod');

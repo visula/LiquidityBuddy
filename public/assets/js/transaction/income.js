@@ -46,25 +46,23 @@ $(document).ready(function(){
         }
 
         var type = $('#income input[name="income-type"]:checked').val();
-        var collectionPlan = [];
+        var schedule = '';
+
         if(type == 'till'){
-            var date = $('#income #start-date').val();
-            var planType = $('#until-plan-type').val();
-            var paymentPeriod = $('#until-payment-period').val();
-            collectionPlan = {
-                schedule_type: planType,
-                period: paymentPeriod,
-                start_date: date,
-                make_initial_payment : $('#first-payment').is(':checked')
-            }
-            
+            schedule = LB.Schedule.read({
+                type: '#until-plan-type',
+                period: '#until-payment-period',
+                startdate: '#income #start-date',
+                initial: '#income #first-payment'
+            });
         }else if(type == 'monthly'){
-            var date = $('#income #start-date').val();
-            collectionPlan = {
-                start_date: date,
-                schedule_type: 'C',
-                make_initial_payment : $('#first-payment').is(':checked')
-            }
+            var today = new Date().toISOString().slice(0, 10);
+            schedule = {
+                type: 'C',
+                period: 0,
+                startdate: $('#income #start-date').val() || today,
+                initial_payment: $('#income #first-payment').is(':checked')
+            };
         }
 
         var $income = $('#income');
@@ -76,7 +74,7 @@ $(document).ready(function(){
             payment_method: LB.paymentMethodOf($income),
             reference: $income.find('#reference').val(),
             budget_id: $income.find('#budget-list').val(),
-            collection_plan: collectionPlan,
+            schedule: schedule,
             type: type
         }, function () {
             window.location.reload();

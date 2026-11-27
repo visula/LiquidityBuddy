@@ -35,7 +35,7 @@ class PurchaseController extends PurchaseService
         $category = ['T' => 'travel', 'C' => 'charity', 'O' => 'expense'][$payType];
         $description = trim((string) ($request_data['description'] ?? ''));
         $description = ($description !== '') ? $description : ucfirst($category);
-        $schedule = $this->normaliseSchedule($request_data['scheduled_info'] ?? '');
+        $schedule = $this->normaliseSchedule($this->scheduleInput($request_data));
         $external = $request_data['external_data_list'] ?? [];
 
         $result = $this->runAtomic(function () use ($userID, $amount, $payType, $category, $description, $schedule, $external, $request_data) {
@@ -89,7 +89,7 @@ class PurchaseController extends PurchaseService
 
         $description = trim((string) ($request_data['description'] ?? ''));
         $description = ($description !== '') ? $description : 'Purchase';
-        $schedule = $this->normaliseSchedule($request_data['scheduled_info'] ?? '');
+        $schedule = $this->normaliseSchedule($this->scheduleInput($request_data));
         $items = is_array($request_data['item_list'] ?? null) ? $request_data['item_list'] : [];
 
         $result = $this->runAtomic(function () use ($userID, $amount, $description, $schedule, $items, $request_data) {
@@ -149,7 +149,7 @@ class PurchaseController extends PurchaseService
         $type = $request_data['type'];
         $description = trim((string) ($request_data['description'] ?? ''));
         $description = ($description !== '') ? $description : 'Payment Received';
-        $plan = $request_data['collection_plan'] ?? [];
+        $plan = $this->canonicalSchedule($this->scheduleInput($request_data));
         $schedule = null;
 
         // Monthly income (salary) is a continuous transaction: a recurring rule that
