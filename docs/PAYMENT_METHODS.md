@@ -74,8 +74,21 @@ the account owes money.
 Errors return HTTP 422 (401 when the session has expired) with
 `{success:false, code, message}`.
 
-Pages: `/payment-method/list`, `/payment/history[?account=]`, and the **Dued** tab on
-the transaction screens.
+Pages: `/payment-method/list`, `/payment/history[?account=]`, `/payment/dashboard[?period=]`,
+and the **Dued** tab on the transaction screens.
+
+## Payments dashboard
+
+`/payment/dashboard` (top menu **Payments**) shows active payments for a period
+(`month`, `3m` — the default, `year`, `all`) from `PaymentService::paymentBreakdown()`:
+
+- Tiles: paid out (OUT), received (IN), net, and open dues (the same set as the Dued tab).
+- Pie charts (Chart.js doughnuts): spending by category, by payment method type, by account,
+  and money received by account. Each keeps the 5 largest slices and folds the rest into
+  "Other" (`foldSlices()`). The legend beside each pie lists name, share and amount.
+- Transfers between the user's own accounts are counted apart, never as spending or income.
+- Colours: categories and method types keep a fixed palette slot, so a colour means the same
+  thing in every period; accounts take slots by rank; "Other" and "No method" are grey.
 
 ## Note
 

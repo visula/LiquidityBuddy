@@ -1166,6 +1166,118 @@ class PaymentService extends AccountService
         )->getResultArray();
     }
 
+    /** Periods offered on the payments dashboard: key => [label, first date or null for all time]. */
+    protected function dashboardPeriods(): array
+    {
+        return [
+            'month' => ['This month', date('Y-m-01')],
+            '3m'    => ['Last 3 months', date('Y-m-d', strtotime('-3 months'))],
+            'year'  => ['This year', date('Y-01-01')],
+            'all'   => ['All time', null],
+        ];
+    }
+
+    /**
+     * Payments dashboard: totals and the pie breakdowns of active payments in the period.
+     * Spending is OUT payments; transfers between the user's own accounts are counted apart
+     * and never as spending or income. Each breakdown keeps the 5 largest slices and folds the rest into "Other".
+     */
+    protected function paymentBreakdown(string $userID, string $period): array
+    {
+        $periods = $this->dashboardPeriods();
+        $period = isset($periods[$period]) ? $period : '3m';
+        $from = $periods[$period][1];
+
+        $where = 'pay.usersessionid = ? AND pay.status = \'A\'' . ($from !== null ? ' AND pay.date >= ?' : '');
+        $bind = $from !== null ? [$userID, $from] : [$userID];
+
+        $totals = $this->db()->query(
+            'SELECT COALESCE(SUM(CASE WHEN pay.direction = \'OUT\' THEN pay.amount END), 0) AS TotalOut,
+                    COALESCE(SUM(CASE WHEN pay.direction = \'IN\' THEN pay.amount END), 0) AS TotalIn,
+                    COALESCE(SUM(CASE WHEN pay.direction = \'TRANSFER\' THEN pay.amount END), 0) AS TotalTransfer,
+                    COUNT(*) AS PaymentCount
+               FROM payment pay WHERE ' . $where,
+            $bind
+        )->getRowArray();
+
+        $group = function (string $direction, string $labelSql, string $joins = '') use ($where, $bind): array {
+            $rows = $this->db()->query(
+                'SELECT ' . $labelSql . ' AS Label, SUM(pay.amount) AS Amount, COUNT(*) AS Count
+                   FROM payment pay ' . $joins . '
+                  WHERE ' . $where . ' AND pay.direction = ?
+               GROUP BY Label ORDER BY Amount DESC',
+                array_merge($bind, [$direction])
+            )->getResultArray();
+
+            return $this->foldSlices($rows);
+        };
+
+        $methodLabels = $this->paymentMethodTypes;
+        $byMethod = $group('OUT', 'COALESCE(pm.type, \'NONE\')', 'LEFT JOIN paymentmethod pm ON pm.sessionid = pay.paymentmethodsessionid');
+
+        foreach ($byMethod as $key => $slice) {
+            if ($slice['Label'] !== 'Other') {
+                $byMethod[$key]['Label'] = $slice['Label'] === 'NONE' ? 'No method' : ($methodLabels[$slice['Label']] ?? $slice['Label']);
+            }
+        }
+
+        $byCategory = $group('OUT', 'COALESCE(NULLIF(pay.category, \'\'), \'other\')');
+
+        foreach ($byCategory as $key => $slice) {
+            $byCategory[$key]['Label'] = ucfirst($slice['Label']);
+        }
+
+        $outstanding = 0.0;
+        // Same dues as the Dued tab: monthly plan dues only up to the end of next month
+        foreach ($this->duedTabPayables($userID) as $due) {
+            if ($due['Direction'] === 'OUT') {
+                $outstanding += (float) $due['PayableOutstanding'];
+            }
+        }
+
+        return [
+            'period' => $period,
+            'periods' => array_map(static function ($p) { return $p[0]; }, $periods),
+            'totals' => [
+                'out' => (float) $totals['TotalOut'],
+                'in' => (float) $totals['TotalIn'],
+                'transfer' => (float) $totals['TotalTransfer'],
+                'count' => (int) $totals['PaymentCount'],
+                'outstanding' => round($outstanding, 2),
+            ],
+            'charts' => [
+                'category' => ['title' => 'Spending by category', 'slices' => $byCategory],
+                'method' => ['title' => 'Spending by payment method', 'slices' => $byMethod],
+                'account' => ['title' => 'Spending by account', 'slices' => $group('OUT', 'a.name', 'JOIN account a ON a.sessionid = pay.accountsessionid')],
+                'income' => ['title' => 'Money received by account', 'slices' => $group('IN', 'a.name', 'JOIN account a ON a.sessionid = pay.accountsessionid')],
+            ],
+            'recent' => array_slice($this->paymentHistory($userID, '', 8), 0, 8),
+        ];
+    }
+
+    /** Largest $keep rows as slices, the rest summed into one "Other" slice. Rows need Label, Amount, Count. */
+    protected function foldSlices(array $rows, int $keep = 5): array
+    {
+        $slices = [];
+        $other = ['Label' => 'Other', 'Amount' => 0.0, 'Count' => 0];
+
+        foreach (array_values($rows) as $index => $row) {
+            if ($index < $keep || count($rows) === $keep + 1) {
+                $slices[] = ['Label' => (string) $row['Label'], 'Amount' => round((float) $row['Amount'], 2), 'Count' => (int) $row['Count']];
+            } else {
+                $other['Amount'] += (float) $row['Amount'];
+                $other['Count'] += (int) $row['Count'];
+            }
+        }
+
+        if ($other['Count'] > 0) {
+            $other['Amount'] = round($other['Amount'], 2);
+            $slices[] = $other;
+        }
+
+        return $slices;
+    }
+
     // ------------------------------------------------------------------
     // API helpers
     // ------------------------------------------------------------------

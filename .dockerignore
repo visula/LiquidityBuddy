@@ -1,0 +1,17 @@
+# Kept out of the web image. Settings come from docker-compose.yml, data from the DB container.
+.git
+.vscode
+.env
+vendor
+node_modules
+writable/*
+!writable/.htaccess
+!writable/index.html
+DBBackup
+builds
+build
+tests
+docs
+*.md
+Dockerfile
+docker-compose.yml

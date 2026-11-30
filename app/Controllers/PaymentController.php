@@ -79,6 +79,29 @@ class PaymentController extends CashflowService
         return view('Payment/history', $data);
     }
 
+    /** GET /payment/dashboard[?period=month|3m|year|all] - payments as pie charts */
+    public function paymentDashboardPage()
+    {
+        $is_login = session()->get('is_login');
+
+        if(!isset($is_login) || !$is_login){
+            return redirect()->to(base_url('/login'));
+        }
+
+        $data = [
+            'StoredText' => [
+                'Header' => 'Payments Dashboard',
+                'ScreenTitle' => 'Payments Dashboard',
+                'ErrorStatus' => 'Error Status: ',
+            ]
+        ];
+        $data['Head'] = $this->commonHead();
+        $data['CurrentID'] = 'payment-dashboard';
+        $data['dashboard'] = $this->paymentBreakdown($this->userAccess(), (string) $this->request->getGet('period'));
+
+        return view('Payment/dashboard', $data);
+    }
+
     /** GET /payment/cashflow */
     public function cashflowPage()
     {

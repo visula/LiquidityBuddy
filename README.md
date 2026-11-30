@@ -3,7 +3,10 @@
 Personal finance app (CodeIgniter 4 + MariaDB): accounts, budgets, incomes, expenses,
 purchases with installment plans, and account-wise payment methods.
 
-**Run it locally:** see [LOCAL_SETUP.md](LOCAL_SETUP.md) (setup scripts, demo login and a
+**Run the whole project with Docker:** `docker compose up -d --build`, then open http://localhost:8080.
+It needs the full backup in `DBBackup/Full/`. See [DOCKER_SETUP.md](DOCKER_SETUP.md) for setup, backups and restore.
+
+**Run it locally without Docker:** see [LOCAL_SETUP.md](LOCAL_SETUP.md) (setup scripts, demo login and a
 feature walkthrough). Payment design and endpoints: [docs/PAYMENT_METHODS.md](docs/PAYMENT_METHODS.md).
 Bank rates, account types and interest: [docs/BANK_RATES.md](docs/BANK_RATES.md).
 

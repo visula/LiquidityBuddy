@@ -85,6 +85,12 @@ class MainService extends BlueprintService
                     'ID' => 'main-menu',
                     'Link' => '/account/list',
                 ],
+                'PaymentDashboard' => [
+                    'Title' => 'Payments',
+                    'Icon' => 'pie-chart-fill',
+                    'ID' => 'payment-dashboard',
+                    'Link' => '/payment/dashboard',
+                ],
                 'AccountList' => [
                     'Title' => 'Accounts',
                     'Icon' => 'wallet2',

@@ -5,6 +5,34 @@ each section. Commit hashes are on branch `feature/monthly-payment-plan`. Last u
 
 ---
 
+## 2026-11-30 — Full backup and Docker setup (not committed)
+
+- **Full backup** `DBBackup/Full/liquiditybuddy_full_2026-11-30.sql`, taken from the local `mysql-container`
+  (MySQL 26.7): 34 tables, 25 triggers, no routines. `DBBackup/Full/*.sql` is git-ignored because it holds real
+  data and password hashes. `scripts/backup-db.sh` makes new ones.
+- **Docker**: `Dockerfile` (php:8.3-apache) and `docker-compose.yml` (`mysql:8.4` + app). The backup is imported
+  on the first start of an empty volume. DB settings are env vars (`database_default_*`), which take precedence over `.env`.
+  Guide: `DOCKER_SETUP.md`. *Decision:* MySQL, not MariaDB, to match the server the app targets.
+- **Verified:** built and started on ports 8090 and 3317. The import matched the source counts (34 tables, 25 triggers,
+  1 user, 15 accounts, 322 payables). Sign-in worked, and account list, payments dashboard, cash flow and plan items
+  all returned 200. The test stack was then removed with its volumes.
+
+## 2026-11-30 — Glass theme and payments dashboard (not committed)
+
+- **Glass theme** (`theme.css`): translucent frosted cards, navbar, dropdowns and modals over fixed
+  soft colour fields. The blur is on a `::before` layer of each card, not the card itself, because
+  `backdrop-filter` on the card would trap any `position: fixed` child (modal, offcanvas). Cards are
+  not stacking contexts, so dropdowns inside a card still overlap the next card. Solid fallbacks for
+  browsers without `backdrop-filter` and for `prefers-reduced-transparency`. The navbar is now sticky.
+- **Payments dashboard** at `/payment/dashboard` (see [PAYMENT_METHODS.md](PAYMENT_METHODS.md)).
+  *Decision:* the dues tile uses `duedTabPayables` rather than all outstanding payables, because
+  monthly plan dues are generated a year ahead and inflated the figure (3.8M vs 0.85M locally).
+- **Verified:** `php -l`, `node --check`, `php spark routes`; a rolled-back probe seeded 40 payments and
+  checked the totals, slice folding and the period fallback for every period. The payment row count was
+  unchanged afterwards (0). Desktop and 390px renders were checked in headless Edge.
+- **Not verified:** other pages under the new theme in a real browser, and a real signed-in session
+  (the local `payment` table is empty).
+
 ## 2026-11-15 — Payment plan integration, phases 6, 7 and 9 (not committed)
 
 - **One schedule payload** (phase 6): purchase, expense and income send `schedule: {type, period, startdate,

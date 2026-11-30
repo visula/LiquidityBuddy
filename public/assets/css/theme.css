@@ -3,30 +3,46 @@
  * One place for the app's look: tokens first, then layout, cards, tables, forms.
  */
 :root {
-    --lb-bg: #f4f5f9;
-    --lb-surface: #ffffff;
-    --lb-border: #e4e6ee;
+    --lb-bg: #f3f0f7;
+    --lb-surface: rgba(255, 255, 255, 0.62);       /* frosted glass */
+    --lb-surface-solid: #ffffff;
+    --lb-border: rgba(255, 255, 255, 0.75);        /* glass rim */
+    --lb-line: rgba(31, 35, 48, 0.09);             /* rules inside glass (tables, headers) */
     --lb-text: #1f2330;
-    --lb-muted: #6b7180;
+    --lb-muted: #5f6575;
     --lb-brand: #660f56;          /* existing brand purple (default.css --color-purple) */
     --lb-brand-dark: #2b0a2a;
-    --lb-brand-soft: #f6eaf3;
-    --lb-radius: 0.75rem;
-    --lb-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+    --lb-brand-soft: rgba(102, 15, 86, 0.08);
+    --lb-radius: 1rem;
+    --lb-blur: blur(18px) saturate(160%);
+    --lb-shadow: 0 8px 32px rgba(43, 10, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
     --lb-gap: 1.25rem;
 }
 
+/* Soft colour fields behind the glass; fixed so cards scroll over them */
 body {
-    background: var(--lb-bg);
+    background:
+        radial-gradient(40rem 30rem at 8% -5%, rgba(174, 45, 107, 0.28), transparent 70%),
+        radial-gradient(38rem 32rem at 100% 15%, rgba(37, 125, 224, 0.22), transparent 70%),
+        radial-gradient(45rem 35rem at 30% 105%, rgba(0, 184, 148, 0.18), transparent 70%),
+        var(--lb-bg);
+    background-attachment: fixed;
     color: var(--lb-text);
     font-size: 0.95rem;
+    min-height: 100vh;
 }
 
 /* ---------- Top navigation ---------- */
 .lb-navbar {
-    background: var(--lb-brand-dark);
+    background: rgba(43, 10, 42, 0.78);
+    -webkit-backdrop-filter: var(--lb-blur);
+    backdrop-filter: var(--lb-blur);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     padding-top: 0.6rem;
     padding-bottom: 0.6rem;
+    position: sticky;
+    top: 0;
+    z-index: 1030;
 }
 
 .lb-navbar .navbar-brand {
@@ -61,9 +77,12 @@ body {
 }
 
 .lb-navbar .dropdown-menu {
+    background: rgba(255, 255, 255, 0.86);
+    -webkit-backdrop-filter: var(--lb-blur);
+    backdrop-filter: var(--lb-blur);
     border: 1px solid var(--lb-border);
-    border-radius: 0.6rem;
-    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.12);
+    border-radius: 0.75rem;
+    box-shadow: 0 12px 32px rgba(16, 24, 40, 0.16);
 }
 
 /* Brand, icons, avatar */
@@ -213,14 +232,67 @@ body {
     padding-bottom: 3rem;
 }
 
-/* ---------- Cards ---------- */
-.lb-card {
+/* ---------- Cards (glass) ---------- */
+/* The blur sits on a ::before layer, not the card itself: backdrop-filter on the card would make it
+   the containing block of any position:fixed child (a modal or offcanvas placed inside a card). */
+.lb-card,
+.lb-page .card,
+.lb-auth-card {
+    position: relative;
     background: var(--lb-surface);
     border: 1px solid var(--lb-border);
     border-radius: var(--lb-radius);
     box-shadow: var(--lb-shadow);
+}
+
+.lb-card::before,
+.lb-page .card::before,
+.lb-auth-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    -webkit-backdrop-filter: var(--lb-blur);
+    backdrop-filter: var(--lb-blur);
+    pointer-events: none;
+}
+
+.lb-card {
     padding: var(--lb-gap);
     margin-bottom: var(--lb-gap);
+}
+
+/* Modals and toasts: glass too, a little more opaque for reading */
+.lb-page .modal-content,
+.modal-content {
+    background: rgba(255, 255, 255, 0.88);
+    -webkit-backdrop-filter: var(--lb-blur);
+    backdrop-filter: var(--lb-blur);
+    border: 1px solid var(--lb-border);
+    border-radius: var(--lb-radius);
+    box-shadow: 0 24px 60px rgba(43, 10, 42, 0.18);
+}
+
+.modal-header,
+.modal-footer {
+    border-color: var(--lb-line);
+}
+
+.modal-backdrop.show {
+    opacity: 0.35;
+}
+
+/* No blur support, or the user asked for less transparency: solid surfaces */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root { --lb-surface: rgba(255, 255, 255, 0.94); }
+    .lb-navbar { background: var(--lb-brand-dark); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root { --lb-surface: var(--lb-surface-solid); }
+    .lb-navbar { background: var(--lb-brand-dark); }
+    .modal-content, .lb-navbar .dropdown-menu { background: var(--lb-surface-solid); }
 }
 
 .lb-card > :last-child,
@@ -234,22 +306,19 @@ body {
     margin-bottom: 0.9rem;
 }
 
-/* Bootstrap cards used on newer pages match the same look */
-.lb-page .card {
-    border-color: var(--lb-border);
-    border-radius: var(--lb-radius);
-    box-shadow: var(--lb-shadow);
-}
-
+/* Bootstrap cards used on newer pages match the same look (glass rules above) */
 .lb-page .card-header {
-    background: var(--lb-surface);
-    border-bottom-color: var(--lb-border);
+    background: transparent;
+    border-bottom-color: var(--lb-line);
     font-weight: 600;
 }
 
 /* ---------- Tables ---------- */
 .lb-page .table {
-    --bs-table-striped-bg: #f8f9fc;
+    --bs-table-bg: transparent;
+    --bs-table-striped-bg: rgba(255, 255, 255, 0.45);
+    --bs-table-hover-bg: rgba(255, 255, 255, 0.6);
+    color: var(--lb-text);
     font-size: 0.9rem;
     vertical-align: middle;
 }
@@ -260,14 +329,14 @@ body {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    border-bottom: 1px solid var(--lb-border) !important;
+    border-bottom: 1px solid var(--lb-line) !important;
     white-space: nowrap;
     vertical-align: bottom;
 }
 
 .lb-page .table > :not(caption) > * > * {
     padding: 0.6rem 0.75rem;
-    border-bottom-color: var(--lb-border);
+    border-bottom-color: var(--lb-line);
 }
 
 .lb-page .table td .btn {
@@ -283,7 +352,24 @@ body {
 /* ---------- Forms & tabs ---------- */
 .lb-page .form-control,
 .lb-page .form-select {
-    border-color: #d8dbe5;
+    background-color: rgba(255, 255, 255, 0.72);
+    border-color: rgba(31, 35, 48, 0.14);
+    border-radius: 0.6rem;
+}
+
+.lb-page .form-control:disabled,
+.lb-page .form-control[readonly],
+.lb-page .form-select:disabled {
+    background-color: rgba(233, 236, 239, 0.6);
+}
+
+.lb-page .list-group-item {
+    background: rgba(255, 255, 255, 0.5);
+    border-color: var(--lb-line);
+}
+
+.lb-page .btn {
+    border-radius: 0.6rem;
 }
 
 .lb-page .form-control:focus,
@@ -297,7 +383,7 @@ body {
 }
 
 .lb-page .nav-tabs {
-    border-bottom: 1px solid var(--lb-border);
+    border-bottom: 1px solid var(--lb-line);
     gap: 0.25rem;
     flex-wrap: nowrap;
     overflow-x: auto;      /* narrow screens scroll the tabs instead of wrapping */
@@ -369,7 +455,7 @@ body {
 }
 
 .lb-interest {
-    border-top: 1px dashed var(--lb-border);
+    border-top: 1px dashed var(--lb-line);
     padding-top: 0.75rem;
     margin-top: 0.25rem;
 }
@@ -387,8 +473,8 @@ body {
     gap: 0.25rem;
     padding: 0.75rem 0.25rem;
     border: 1px solid var(--lb-border);
-    border-radius: 0.6rem;
-    background: var(--lb-surface);
+    border-radius: 0.75rem;
+    background: rgba(255, 255, 255, 0.55);
     color: var(--lb-text);
     font-size: 0.85rem;
     font-weight: 500;
@@ -432,7 +518,7 @@ body {
 
 .lb-internal-summary {
     color: var(--lb-muted);
-    border-top: 1px dashed var(--lb-border);
+    border-top: 1px dashed var(--lb-line);
     padding-top: 0.6rem;
     margin-bottom: 0.75rem;
     min-height: 1.6rem;
@@ -445,16 +531,12 @@ body {
     align-items: center;
     justify-content: center;
     padding: 2rem 1rem;
-    background: radial-gradient(circle at 20% 0%, var(--lb-brand-soft), var(--lb-bg) 55%);
 }
 
 .lb-auth-card {
     width: 100%;
     max-width: 420px;
-    background: var(--lb-surface);
-    border: 1px solid var(--lb-border);
-    border-radius: 1rem;
-    box-shadow: 0 10px 30px rgba(16, 24, 40, 0.08);
+    border-radius: 1.25rem;
     padding: 2rem;
 }
 
@@ -482,6 +564,146 @@ body {
     font-size: 0.9rem;
     color: var(--lb-muted);
     margin: 0.35rem 0 0;
+}
+
+/* ---------- Payments dashboard ---------- */
+.lb-period {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid var(--lb-border);
+    border-radius: 999px;
+    -webkit-backdrop-filter: var(--lb-blur);
+    backdrop-filter: var(--lb-blur);
+}
+
+.lb-period-pill {
+    padding: 0.4rem 0.95rem;
+    border-radius: 999px;
+    color: var(--lb-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.lb-period-pill:hover {
+    color: var(--lb-text);
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.lb-period-pill.active {
+    color: #fff;
+    background: var(--lb-brand);
+    box-shadow: 0 4px 12px rgba(102, 15, 86, 0.25);
+}
+
+.lb-stat-label {
+    color: var(--lb-muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.lb-stat-value {
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin-top: 0.25rem;
+    line-height: 1.2;
+}
+
+.lb-stat-note {
+    color: var(--lb-muted);
+    font-size: 0.75rem;
+}
+
+.lb-pie-body {
+    display: grid;
+    grid-template-columns: minmax(140px, 200px) 1fr;
+    gap: 1.25rem;
+    align-items: center;
+}
+
+.lb-pie-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 200px;
+    margin: 0 auto;
+}
+
+.lb-pie-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.lb-pie-center-label {
+    color: var(--lb-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.lb-pie-center-value {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.lb-pie-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.875rem;
+}
+
+.lb-pie-legend li {
+    display: grid;
+    grid-template-columns: 0.75rem 1fr auto;
+    grid-template-areas: "swatch name share" ". amount amount";
+    column-gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.5rem;
+    transition: background 0.15s;
+}
+
+.lb-pie-legend li + li {
+    border-top: 1px solid var(--lb-line);
+}
+
+.lb-pie-legend li.is-active,
+.lb-pie-legend li:hover {
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.lb-swatch {
+    grid-area: swatch;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 3px;
+    align-self: center;
+}
+
+.lb-legend-name { grid-area: name; font-weight: 500; }
+.lb-legend-share { grid-area: share; color: var(--lb-muted); font-variant-numeric: tabular-nums; }
+.lb-legend-amount { grid-area: amount; text-align: right; color: var(--lb-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+
+.lb-dir { font-weight: 600; }
+.lb-dir-in { background: #e5f6ec; color: #146c43; }
+.lb-dir-out { background: #fdecec; color: #a8292a; }
+.lb-dir-transfer { background: #e7f0fd; color: #1d4f9c; }
+
+@media (max-width: 575.98px) {
+    .lb-period { display: flex; flex-wrap: nowrap; width: 100%; }
+    .lb-period-pill { flex: 1 1 0; text-align: center; padding: 0.45rem 0.25rem; font-size: 0.8rem; white-space: nowrap; }
+    .lb-pie-body { grid-template-columns: 1fr; }
+    .lb-stat-value { font-size: 1.15rem; }
 }
 
 @media (max-width: 575.98px) {

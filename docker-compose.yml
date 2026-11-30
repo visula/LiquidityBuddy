@@ -1,0 +1,54 @@
+# Liquidity Buddy: the whole project in two containers.
+#   docker compose up -d --build      -> app on http://localhost:8080 (LB_APP_PORT)
+# On the FIRST start of an empty volume, MySQL loads the full backup named by LB_DB_DUMP
+# (database, tables, data and triggers). Later starts keep the data in the volume.
+# Full guide: DOCKER_SETUP.md
+name: liquiditybuddy
+
+services:
+  db:
+    image: mysql:8.4
+    container_name: liquiditybuddy-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LB_DB_ROOT_PASSWORD:-root}
+      TZ: Asia/Colombo
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci"]
+    ports:
+      - "${LB_DB_PORT:-3307}:3306"     # for HeidiSQL / Workbench; 3306 is often taken
+    volumes:
+      - lb-mysql-data:/var/lib/mysql
+      - ${LB_DB_DUMP:-./DBBackup/Full/liquiditybuddy_full_2026-11-30.sql}:/docker-entrypoint-initdb.d/01_liquiditybuddy_full.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  app:
+    build: .
+    image: liquiditybuddy-app:latest
+    container_name: liquiditybuddy-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CI_ENVIRONMENT: ${LB_ENVIRONMENT:-development}
+      app_baseURL: http://localhost:${LB_APP_PORT:-8080}/
+      database_default_hostname: db
+      database_default_port: 3306
+      database_default_database: liquiditybuddy
+      database_default_username: root
+      database_default_password: ${LB_DB_ROOT_PASSWORD:-root}
+      database_default_DBDriver: MySQLi
+      TZ: Asia/Colombo
+    ports:
+      - "${LB_APP_PORT:-8080}:80"
+    volumes:
+      - lb-app-logs:/var/www/html/writable/logs
+
+volumes:
+  lb-mysql-data:
+  lb-app-logs:
