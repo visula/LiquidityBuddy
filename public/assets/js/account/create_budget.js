@@ -5,15 +5,11 @@ if (!window.__budget_initialized__) {
             $('.error-message').html("&nbsp;");
         });
         
+        // Typing and "1,234.50" formatting of #budget-amount come from default.js
         $(document).on('focusout','#budget-amount',function(){
-            //  TODO:: currently no decimal places are allowed, need to fix this for 2 decimal places
-            $(this).val().replace(/[^0-9]/g, '');
-            
-            if($(this).val() == ''){$(this).val(0);}
+            if($(this).val() == ''){$(this).val('0.00');}
 
-            $('#budget-amount').val(parseFloat($(this).val()).toFixed(2));
-            
-            if($(this).val() != '' && $(this).val() != '0.00'){
+            if($(this).val() != '' && LB.amountValue($(this).val()) > 0){
                 $('.error-message').html("&nbsp;");
             }
         });

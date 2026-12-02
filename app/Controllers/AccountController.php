@@ -207,28 +207,16 @@ class AccountController extends PaymentService
             ]
         ];
 
-        $transactionDetails = $this->activeTransactionListAccess($this->userAccess());
+        $userID = $this->userAccess();
 
-        // TODO:: Error Handling Method
-        if(isset($transactionDetails['error_id'])){
-            
-            // Redirect to account page
-            return $this->errorHandleLogAndPageRedirection($transactionDetails, $this->init_trigger_url);
-        }
-
-        // Every transaction of the user's accounts, newest first, with its payment method
-        $transactions = $this->rowsOf($transactionDetails);
+        // One page of the user's transactions, newest first (?page=N); the count comes from transactionsummary
         $data['Head'] = $this->commonHead();
         $data['CurrentID'] = 'transaction-list';
-        $data['transactionInfo'] = [
-            'page_limit' => 10,
-            'count' => count($transactions),
-            'page_count' => ceil(count($transactions) / 10),
-            'transactions' => $transactions,
-            'allow_all_accounts' => true,
-            'paymentMethodMap' => $this->paymentMethodMap($this->userAccess()),
-            'sourceLabels' => $this->transactionSourceLabels($this->userAccess()),
-        ];
+        $data['transactionInfo'] = $this->pagedTransactionInfo($userID, '', (int) $this->request->getGet('page'), 'transaction/list', [
+            'paymentMethodMap' => $this->paymentMethodMap($userID),
+        ]);
+        $data['transactionInfo']['sourceLabels'] = $this->transactionSourceLabels($userID, array_column($data['transactionInfo']['transactions'], 'TransactionSessionID'));
+        $data['monthlySummary'] = $this->monthlyTransactionSummary($userID);
         $data['transaction_details_container'] = view('Transaction/transaction_details_module', $data['transactionInfo']);
 
         return view('Transaction/list', $data);
@@ -614,17 +602,11 @@ class AccountController extends PaymentService
         $data['Head'] = $this->commonHead();
         $data['CurrentID'] = $account_id; // highlights this account under Account List
 
-        $response = $this->activeTransactionListAccess($userID, $account_id);
-        $transaction = $this->rowsOf($response);
-
-        $data['transactionInfo'] = [
-            'page_limit' => 10,
-            'count' => count($transaction),
-            'page_count' => ceil(count($transaction) / 10),
-            'transactions' => $transaction,
-            'allow_all_accounts' => true,
-            'paymentMethodMap' => $this->paymentMethodMap($this->userAccess())
-        ];
+        // One page of this account's transactions (?page=N); the count comes from transactionsummary
+        $data['transactionInfo'] = $this->pagedTransactionInfo($userID, (string) $account['AccountSessionID'], (int) $this->request->getGet('page'), 'account/info/' . $account['AccountSessionID'], [
+            'paymentMethodMap' => $this->paymentMethodMap($userID),
+        ]);
+        $data['monthlySummary'] = $this->monthlyTransactionSummary($userID, (string) $account['AccountSessionID'], 6);
 
         $data['transaction_details_container'] = view('Transaction/transaction_details_module', $data['transactionInfo']);
         $data['accountPaymentMethods'] = $this->paymentMethodList($userID, $account_id);

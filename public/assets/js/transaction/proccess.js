@@ -48,24 +48,10 @@ if (!window.__process_initialized__) {
         });
 
 
-        $(document).on('input','#amount',function() {
-            if ($(this).prop('readonly')) { return; }
-            var amount = $(this).val().replace(/[^\d.]/g, '');
-
-            // Remove leading zeros
-            amount = amount.replace(/^0+(?!\.|$)/, '');
-
-            // Allow only one decimal point
-            if (amount.indexOf('.') !== -1) {
-                amount = amount.substring(0, amount.indexOf('.') + 1) + amount.substring(amount.indexOf('.') + 1).replace(/\./g, '');
-            }
-
-            $(this).val(amount);
-        }).on('focusout','#amount',function() {
-            var amount = ($(this).val() != '') ? parseFloat($(this).val()) : 0;
-
+        // Typing and formatting of #amount are done once, in default.js (a second handler here used
+        // parseFloat on the formatted "1,500.00" and turned it into "1.00").
+        $(document).on('focusout', '#amount', function () {
             LB.clearError();
-            $(this).val(amount.toFixed(2));
         });
 
         // The Internal tab (deposit / withdrawal / transfer) is handled by transaction/internal.js

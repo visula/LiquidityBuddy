@@ -9,7 +9,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
     <link rel="stylesheet" href="<?= base_url('assets/css/default.css') ?>">
-    <link rel="stylesheet" href="<?= base_url('assets/css/theme.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/theme.css') ?>?v=<?= @filemtime(FCPATH . 'assets/css/theme.css') ?>">
     <link rel="stylesheet" href="<?= base_url('assets/css/mobile.css') ?>">
     <?= $this->renderSection("styles") ?>
     <script>
@@ -19,11 +19,11 @@
     <!-- Bootstrap 5 JS Bundle -->
      <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM" crossorigin="anonymous"></script>
-    <script type="text/javascript" charset="utf8" src="<?= base_url('assets/js/default.js') ?>"></script>
+    <script type="text/javascript" charset="utf8" src="<?= base_url('assets/js/default.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/default.js') ?>"></script>
     <?= $this->renderSection("scripts") ?>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark lb-navbar">
+    <nav class="navbar navbar-expand-xl navbar-light lb-navbar">
         <div class="container-fluid">
             <a class="navbar-brand lb-brand" href="<?= base_url($Head['Link']) ?>">
                 <span class="lb-brand-mark" aria-hidden="true">LB</span><span><?= esc($Head['Title']) ?></span>

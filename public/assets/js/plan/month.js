@@ -34,19 +34,31 @@ function init() {
 
     function total() {
         var sum = 0;
-        $checked().each(function () { sum += parseFloat($(this).attr('data-outstanding')) || 0; });
+        $checked().each(function () { sum += LB.amountValue($(this).attr('data-outstanding')); });
         return Math.round(sum * 100) / 100;
     }
 
+    var lastMode = null;
+
+    function mode() {
+        return $settle.find('input[name="plan-mode"]:checked').val();
+    }
+
     function refresh() {
-        var partial = $settle.find('input[name="plan-mode"]:checked').val() === 'partial';
+        var current = mode();
         var sum = total();
         var $amount = $('#plan-settle-amount');
 
-        $amount.prop('readonly', !partial);
-        if (!partial || (parseFloat($amount.val()) || 0) > sum) {
-            $amount.val(sum.toFixed(2));
+        $amount.prop('readonly', current === 'full');
+        $('#plan-settle-amount-label').text(current === 'actual' ? 'Amount actually paid (one due)' : 'Amount (oldest due first)');
+
+        if (current === 'full' || (current === 'partial' && LB.amountValue($amount.val()) > sum)) {
+            $amount.val(LB.money(sum));
+        } else if (current === 'actual' && lastMode !== 'actual') {
+            $amount.val(LB.money(sum));   // start from the planned amount; more or less is allowed
         }
+
+        lastMode = current;
     }
 
     // the selected dues' own account / method / budget, when they all agree
@@ -93,7 +105,7 @@ function init() {
 
     $('#plan-settle-btn').on('click', function () {
         var ids = $checked().map(function () { return $(this).val(); }).get();
-        var amount = parseFloat(String($('#plan-settle-amount').val()).replace(/,/g, '')) || 0;
+        var amount = LB.amountValue($('#plan-settle-amount').val());
 
         if (ids.length === 0) {
             LB.showError('Please select at least one due', errorSlot);
@@ -105,15 +117,26 @@ function init() {
             return;
         }
 
-        LB.post('js-request/payment/settle', {
+        var settleMode = mode();
+
+        if (settleMode === 'actual' && ids.length !== 1) {
+            LB.showError('To pay a different amount than planned, select one due at a time', errorSlot);
+            return;
+        }
+
+        LB.post(settleMode === 'actual' ? 'js-request/payment/settle-actual' : 'js-request/payment/settle', {
             payable_ids: ids,
-            mode: $settle.find('input[name="plan-mode"]:checked').val(),
+            mode: settleMode,
             amount: amount.toFixed(2),
             account_id: $settle.find('#current-account-list').val(),
             payment_method: LB.paymentMethodOf($settle),
             budget_id: $('#plan-settle-budget').val(),
             reference: $('#plan-settle-reference').val()
-        }, function () { LB.refreshRegion('#plan-month-region'); }, errorSlot, $(this));
+        }, function (response) {
+            LB.refreshRegion('#plan-month-region', function () {
+                if (settleMode === 'actual' && response.response) { $('#plan-settle-hint').text(response.response); }
+            });
+        }, errorSlot, $(this));
     });
 
     filterRows();

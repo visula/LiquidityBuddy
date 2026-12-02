@@ -14,11 +14,15 @@ in writing. Last updated: 2026-11-02.
    error and is safe when nested.
 3. **Lock before funds check.** Withdrawals re-read the account with `getOwnedAccount(..., true)`
    and check available funds inside the transaction (error 0019).
-4. **Amounts.** Use `toAmount()` on the server, which stores two decimal places. In the browser,
-   amount fields (`#amount`, `input[name="amount"]`) are handled by `default.js`: while typing,
-   only digits and one decimal point are kept, with at most two decimals; on focus the separators
-   are removed; on leaving the field it shows thousands separators and two decimals (`1,500.50`).
-   Read the value with `LB.amountValue`, which strips the separators.
+4. **Amounts.** Use `toAmount()` on the server, which stores two decimal places. A comma is only
+   ever a thousands separator; the decimal point is always `.`. In the browser, every money field
+   is handled once, by `default.js`: the fields listed in its `AMOUNT_FIELDS`, or any input with the
+   `lb-amount` class. While typing, only digits and one decimal point are kept, with at most two
+   decimals. On focus the separators are removed. On leaving the field it shows thousands
+   separators and two decimals (`1,500.50`). Read the value with `LB.amountValue`, which strips the
+   separators. **Never use `parseFloat` on an amount field** (`parseFloat("1,500.00")` is 1), and
+   don't add a second typing or leave-field handler for a money field in a page script. Display money with
+   `LB.money` or `toLocaleString('en-US', …)`, never the browser locale.
 5. **Dates.** The ledger date is `Y-m-d` and cannot be in the future (error 0037). Use
    `validDate()`.
 6. **Balances.** `account.currentbalance` is the balance. Editing the balance overwrites it directly,

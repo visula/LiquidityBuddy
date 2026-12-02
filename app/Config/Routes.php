@@ -74,6 +74,10 @@ $routes->post('/js-request/payment/income', 'PurchaseController::incomeTransacti
 $routes->post('/js-request/payment/dued', 'PurchaseController::duedTransaction');
 $routes->post('/js-request/payment/purchase', 'PurchaseController::purchaseTransaction');
 $routes->post('/js-request/payment/settle', 'PurchaseController::duedTransaction');
+// One due paid with a different amount than expected (more or less): the expected amounts change to match
+$routes->post('/js-request/payment/settle-actual', 'PlanController::settleActual');
+// Several dues settled item by item, each with its own amount (one payment per due)
+$routes->post('/js-request/payment/settle-items', 'PlanController::settleItems');
 
 // Account wise payment methods + payment ledger
 $routes->get('/payment-method/list', 'PaymentController::paymentMethodPage');

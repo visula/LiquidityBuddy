@@ -1123,6 +1123,268 @@ class PlanService extends PaymentService
         });
     }
 
+    /**
+     * POST /js-request/payment/settle-actual - pay one due with the amount actually paid, more or less than expected,
+     * and change the expected amounts to match. One money path: the payment itself goes through settlePayables().
+     *
+     * Open-ended dues (monthly plan, recurring) are a bill for that period: the due becomes what was paid
+     * (paid amount so far + this payment), and is settled. A monthly plan month goes through planEntryUpdate, so its plan
+     * entry and any linked shares (e.g. E-Bill = half the Electricity bill) follow.
+     *
+     * Installment plans (purchase, ...) have a fixed total, so it is kept:
+     *   paid more -> the extra pays the plan's next installments, in due-date order (one payment, several allocations);
+     *   paid less -> this installment becomes what was paid and is settled; the shortfall moves to the next open installment.
+     *
+     * $r: payable_ids (exactly one), amount, account, method, budget, description, reference, date, allow_over_budget
+     */
+    protected function settleDueAtActual(string $userID, array $r)
+    {
+        $payableIDs = is_array($r['payable_ids'] ?? null) ? array_values(array_unique($r['payable_ids'])) : [];
+
+        if (count($payableIDs) !== 1 || ! $this->isSessionID($payableIDs[0])) {
+            return $this->paymentError('0099', 'Settlement', 'To pay a different amount than expected, select one due at a time.');
+        }
+
+        $amount = $this->toAmount($r['amount'] ?? null);
+
+        if ($amount === null || $amount <= 0) {
+            return $this->paymentError('0024', 'Payment Amount', 'Please enter the amount that was actually paid.');
+        }
+
+        $payableID = $payableIDs[0];
+        $settle = [
+            'account' => $r['account'] ?? '', 'method' => $r['method'] ?? '', 'budget' => $r['budget'] ?? '',
+            'description' => $r['description'] ?? '', 'reference' => $r['reference'] ?? '', 'date' => $r['date'] ?? '',
+            'allow_over_budget' => $r['allow_over_budget'] ?? false,
+        ];
+
+        return $this->runAtomic(function () use ($userID, $payableID, $amount, $settle) {
+            $db = $this->db();
+            $due = $this->outstandingPayables($userID, [$payableID]);
+
+            if ($due === []) {
+                return $this->paymentError('0039', 'Settlement', 'That due is already settled or not available. Please refresh and retry.');
+            }
+
+            $due = $due[0];
+            $db->query('SELECT id FROM payable WHERE sessionid = ? FOR UPDATE', [$payableID]);
+
+            $outstanding = round((float) $due['PayableOutstanding'], 2);
+            $paidBefore = round((float) $due['PayablePaidAmount'], 2);
+            $expected = round((float) $due['PayableDueAmount'], 2);
+            $difference = round($amount - $outstanding, 2);
+            // "expected" is what was still owed on this due (its amount less anything already paid)
+            $note = ['expected' => $outstanding, 'paid' => $amount, 'difference' => $difference, 'adjusted' => []];
+
+            // Exactly as expected: an ordinary full settlement
+            if (abs($difference) < 0.005) {
+                $result = $this->settlePayables($userID, $settle + ['payable_ids' => [$payableID], 'mode' => 'full']);
+                return isset($result['error_id']) ? $result : ['success' => true, 'data' => $note];
+            }
+
+            $openEnded = in_array($due['PaymentPlanLink'], ['planitem', 'recurring'], true);
+
+            if ($openEnded) {
+                // The bill was this much: the due becomes paid-so-far + this payment, then settles in full
+                $newDue = round($paidBefore + $amount, 2);
+
+                if ($due['PaymentPlanLink'] === 'planitem') {
+                    $entry = $db->query('SELECT sessionid FROM planentry WHERE payablesessionid = ? AND usersessionid = ?', [$payableID, $userID])->getRowArray();
+
+                    if (empty($entry)) {
+                        return $this->paymentError('0039', 'Settlement', 'The monthly plan month for this due was not found.');
+                    }
+
+                    $changed = $this->planEntryUpdate($userID, $entry['sessionid'], $newDue, false);
+
+                    if (isset($changed['error_id'])) {
+                        return $changed;
+                    }
+                } else {
+                    $db->table('payable')->set(['dueamount' => $this->money($newDue), 'updateddatetime' => time()])->where('sessionid', $payableID)->update();
+                }
+
+                $note['adjusted'][] = ['due_date' => $due['PayableDueDate'], 'from' => $expected, 'to' => $newDue];
+                $result = $this->settlePayables($userID, $settle + ['payable_ids' => [$payableID], 'mode' => 'full']);
+
+                return isset($result['error_id']) ? $result : ['success' => true, 'data' => $note];
+            }
+
+            // Installment plan: the plan total stays the same
+            $later = array_values(array_filter($this->outstandingPayables($userID, [], $due['PaymentPlanSessionID']), static function ($row) use ($due, $payableID) {
+                return $row['PayableSessionID'] !== $payableID
+                    && [$row['PayableDueDate'], (int) $row['InstallmentNo']] > [$due['PayableDueDate'], (int) $due['InstallmentNo']];
+            }));
+
+            if ($difference > 0) {
+                // Paid more: one payment, this installment first, the extra on the next ones (settlePayables allocates oldest first)
+                $laterTotal = round(array_sum(array_column($later, 'PayableOutstanding')), 2);
+
+                if ($difference > $laterTotal + 0.005) {
+                    return $this->paymentError('0100', 'Settlement', 'That is ' . number_format($difference - $laterTotal, 2)
+                        . ' more than the plan still owes (' . number_format($outstanding + $laterTotal, 2) . ' in total).');
+                }
+
+                $remaining = $difference;
+                $ids = [$payableID];
+
+                foreach ($later as $next) {
+                    if ($remaining <= 0) {
+                        break;
+                    }
+
+                    $ids[] = $next['PayableSessionID'];
+                    $portion = min((float) $next['PayableOutstanding'], $remaining);
+                    $note['adjusted'][] = ['due_date' => $next['PayableDueDate'], 'prepaid' => round($portion, 2)];
+                    $remaining = round($remaining - $portion, 2);
+                }
+
+                $result = $this->settlePayables($userID, $settle + ['payable_ids' => $ids, 'mode' => 'partial', 'amount' => $amount]);
+
+                return isset($result['error_id']) ? $result : ['success' => true, 'data' => $note];
+            }
+
+            // Paid less: this installment becomes what was paid; the shortfall moves to the next open installment
+            if ($later === []) {
+                return $this->paymentError('0100', 'Settlement', 'This is the plan\'s last open installment, so the shortfall of '
+                    . number_format(-$difference, 2) . ' has nowhere to move. Use "Partial payment" to leave it outstanding.');
+            }
+
+            $next = $later[0];
+            $newDue = round($paidBefore + $amount, 2);
+            $nextDue = round((float) $next['PayableDueAmount'] - $difference, 2);
+            $now = time();
+
+            $db->table('payable')->set(['dueamount' => $this->money($newDue), 'updateddatetime' => $now])->where('sessionid', $payableID)->update();
+            $db->table('payable')->set(['dueamount' => $this->money($nextDue), 'updateddatetime' => $now])->where('sessionid', $next['PayableSessionID'])->update();
+
+            $note['adjusted'][] = ['due_date' => $due['PayableDueDate'], 'from' => $expected, 'to' => $newDue];
+            $note['adjusted'][] = ['due_date' => $next['PayableDueDate'], 'from' => round((float) $next['PayableDueAmount'], 2), 'to' => $nextDue];
+
+            $result = $this->settlePayables($userID, $settle + ['payable_ids' => [$payableID], 'mode' => 'full']);
+
+            return isset($result['error_id']) ? $result : ['success' => true, 'data' => $note];
+        });
+    }
+
+    /**
+     * POST /js-request/payment/settle-items - settle several dues item by item, each with its own amount.
+     * Every item is its own payment (standalone, like settling it alone), oldest due first, and all of them happen in
+     * one DB transaction: if one fails, none is written.
+     *
+     * mode full    -> each due is paid in full (the amounts are ignored)
+     *      partial -> each due is paid its amount (at most its outstanding); the rest stays open
+     *      actual  -> each due is paid its amount, more or less than expected, and the plan changes (settleDueAtActual)
+     *
+     * $r: items [{payable_id, amount}], mode, account, method, budget, description, reference, date, allow_over_budget
+     */
+    protected function settleDueItems(string $userID, array $r)
+    {
+        $mode = strtolower((string) ($r['mode'] ?? 'full'));
+
+        if (! in_array($mode, ['full', 'partial', 'actual'], true)) {
+            return $this->paymentError('0039', 'Settlement', 'Unknown settlement mode.');
+        }
+
+        $amounts = [];
+
+        foreach (is_array($r['items'] ?? null) ? $r['items'] : [] as $item) {
+            $payableID = is_array($item) ? (string) ($item['payable_id'] ?? '') : '';
+
+            if (! $this->isSessionID($payableID)) {
+                return $this->paymentError('0039', 'Settlement', 'Invalid due selected for settlement.');
+            }
+
+            if (isset($amounts[$payableID])) {
+                return $this->paymentError('0039', 'Settlement', 'The same due was selected twice.');
+            }
+
+            $amount = $mode === 'full' ? null : $this->toAmount($item['amount'] ?? null);
+
+            if ($mode !== 'full' && ($amount === null || $amount <= 0)) {
+                return $this->paymentError('0024', 'Payment Amount', 'Please enter an amount for every selected due.');
+            }
+
+            $amounts[$payableID] = $amount;
+        }
+
+        if ($amounts === []) {
+            return $this->paymentError('0039', 'Settlement', 'Please select at least one due to settle.');
+        }
+
+        $settle = [
+            'account' => $r['account'] ?? '', 'method' => $r['method'] ?? '', 'budget' => $r['budget'] ?? '',
+            'description' => $r['description'] ?? '', 'reference' => $r['reference'] ?? '', 'date' => $r['date'] ?? '',
+            'allow_over_budget' => $r['allow_over_budget'] ?? false,
+        ];
+
+        return $this->runAtomic(function () use ($userID, $mode, $amounts, $settle) {
+            $dues = $this->outstandingPayables($userID, array_keys($amounts));
+
+            if (count($dues) !== count($amounts)) {
+                return $this->paymentError('0039', 'Settlement', 'Some selected dues are already settled or not available. Please refresh and retry.');
+            }
+
+            if (count(array_unique(array_column($dues, 'Direction'))) > 1) {
+                return $this->paymentError('0040', 'Settlement', 'Receivables, payables and transfers must be settled separately.');
+            }
+
+            $done = [];
+
+            // outstandingPayables is ordered by due date: older months first, so arrears are cleared before the current month
+            foreach ($dues as $due) {
+                $payableID = $due['PayableSessionID'];
+                $amount = $amounts[$payableID];
+                $label = $due['PaymentPlanDescription'] . ' (' . $due['PayableDueDate'] . ')';
+
+                if ($mode === 'actual') {
+                    $result = $this->settleDueAtActual($userID, $settle + ['payable_ids' => [$payableID], 'amount' => $amount]);
+                } elseif ($mode === 'partial') {
+                    $outstanding = round((float) $due['PayableOutstanding'], 2);
+
+                    if ($amount > $outstanding + 0.005) {
+                        return $this->paymentError('0041', 'Settlement', $label . ': the amount is more than its outstanding '
+                            . number_format($outstanding, 2) . '. Use "Paid a different amount" to change the due.');
+                    }
+
+                    $result = $this->settlePayables($userID, $settle + ['payable_ids' => [$payableID], 'mode' => 'partial', 'amount' => $amount]);
+                } else {
+                    $result = $this->settlePayables($userID, $settle + ['payable_ids' => [$payableID], 'mode' => 'full']);
+                }
+
+                if (isset($result['error_id'])) {
+                    // say which item failed; nothing is written (the outer transaction rolls back)
+                    $result['error_message'] = $label . ': ' . ($result['error_message'] ?? 'could not be settled.');
+                    return $result;
+                }
+
+                $done[] = $label . ': ' . ($mode === 'actual'
+                    ? $this->actualSettlementMessage($result['data'])
+                    : number_format($mode === 'full' ? (float) $due['PayableOutstanding'] : $amount, 2));
+            }
+
+            return ['success' => true, 'data' => ['settled' => count($done), 'lines' => $done]];
+        });
+    }
+
+    /** One line for the user about what settleDueAtActual changed. */
+    protected function actualSettlementMessage(array $note): string
+    {
+        if (abs((float) ($note['difference'] ?? 0)) < 0.005) {
+            return number_format($note['paid'], 2) . ' as planned.';
+        }
+
+        $parts = ['Paid ' . number_format($note['paid'], 2) . ' (expected ' . number_format($note['expected'], 2) . ').'];
+
+        foreach ($note['adjusted'] as $change) {
+            $parts[] = isset($change['prepaid'])
+                ? number_format($change['prepaid'], 2) . ' paid ahead on the ' . $change['due_date'] . ' installment.'
+                : 'Due of ' . $change['due_date'] . ' changed from ' . number_format($change['from'], 2) . ' to ' . number_format($change['to'], 2) . '.';
+        }
+
+        return implode(' ', $parts);
+    }
+
     /** POST /js-request/plan/entry/skip */
     protected function planEntrySkip(string $userID, $entryID)
     {

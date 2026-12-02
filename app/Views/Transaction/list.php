@@ -8,8 +8,12 @@
         <div class="row">
             <div class="col-12">
                 <div class="lb-card">
-                    <h2 class="lb-section-title">All transactions</h2>
                     <?= $transaction_details_container ?>
+                </div>
+            </div>
+            <div class="col-12">
+                <div class="lb-card">
+                    <?= view('Transaction/monthly_summary_module', ['monthlySummary' => $monthlySummary ?? [], 'title' => 'Monthly summary (last 12 months)']) ?>
                 </div>
             </div>
         </div>

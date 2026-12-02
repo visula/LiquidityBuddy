@@ -229,10 +229,14 @@
                                 <input type="radio" class="form-check-input" id="plan-mode-partial" name="plan-mode" value="partial">
                                 <label class="form-check-label" for="plan-mode-partial">Part</label>
                             </div>
+                            <div class="form-check">
+                                <input type="radio" class="form-check-input" id="plan-mode-actual" name="plan-mode" value="actual">
+                                <label class="form-check-label" for="plan-mode-actual" title="Paid more or less than planned: the month changes to what was paid">Different amount</label>
+                            </div>
                         </div>
                         <div class="form-floating mb-3">
                             <input type="text" class="form-control" id="plan-settle-amount" placeholder="Amount" inputmode="decimal" readonly value="0.00">
-                            <label for="plan-settle-amount">Amount (oldest due first)</label>
+                            <label for="plan-settle-amount" id="plan-settle-amount-label">Amount (oldest due first)</label>
                         </div>
                         <div class="form-floating mb-3">
                             <input type="text" class="form-control" id="plan-settle-reference" placeholder="Reference" maxlength="50">

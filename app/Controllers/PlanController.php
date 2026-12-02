@@ -200,6 +200,66 @@ class PlanController extends PlanService
         return $this->apiResult($result, 'Plan updated');
     }
 
+    /**
+     * POST /js-request/payment/settle-actual - settle one due with the amount actually paid (more or less than expected).
+     * Used by the Dued tab and the month view; see PlanService::settleDueAtActual.
+     */
+    public function settleActual()
+    {
+        $userID = $this->apiUser();
+
+        if ($userID === null) {
+            return $this->apiUnauthorised();
+        }
+
+        $request = $this->handlePOSTBodyDataList();
+        $result = $this->settleDueAtActual($userID, [
+            'payable_ids'       => is_array($request['payable_ids'] ?? null) ? $request['payable_ids'] : [],
+            'amount'            => $request['amount'] ?? null,
+            'account'           => $request['account_id'] ?? '',
+            'method'            => $request['payment_method'] ?? '',
+            'budget'            => $request['budget_id'] ?? '',
+            'description'       => $request['description'] ?? '',
+            'reference'         => $request['reference'] ?? '',
+            'date'              => $request['payment_date'] ?? '',
+            'allow_over_budget' => $request['allow_over_budget'] ?? false,
+        ]);
+
+        $message = (is_array($result) && isset($result['data']['paid'])) ? $this->actualSettlementMessage($result['data']) : 'Due settled';
+
+        return $this->apiResult($result, $message);
+    }
+
+    /**
+     * POST /js-request/payment/settle-items - settle the selected dues item by item, each with its own amount
+     * (items[] = {payable_id, amount}, mode full/partial/actual). See PlanService::settleDueItems.
+     */
+    public function settleItems()
+    {
+        $userID = $this->apiUser();
+
+        if ($userID === null) {
+            return $this->apiUnauthorised();
+        }
+
+        $request = $this->handlePOSTBodyDataList();
+        $result = $this->settleDueItems($userID, [
+            'items'             => is_array($request['items'] ?? null) ? $request['items'] : [],
+            'mode'              => $request['mode'] ?? 'full',
+            'account'           => $request['account_id'] ?? '',
+            'method'            => $request['payment_method'] ?? '',
+            'budget'            => $request['budget_id'] ?? '',
+            'description'       => $request['description'] ?? '',
+            'reference'         => $request['reference'] ?? '',
+            'date'              => $request['payment_date'] ?? '',
+            'allow_over_budget' => $request['allow_over_budget'] ?? false,
+        ]);
+
+        $message = (is_array($result) && isset($result['data']['lines'])) ? implode("\n", $result['data']['lines']) : 'Dues settled';
+
+        return $this->apiResult($result, $message);
+    }
+
     /** POST /js-request/plan/entry/skip */
     public function entrySkip()
     {

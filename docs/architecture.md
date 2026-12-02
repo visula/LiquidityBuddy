@@ -167,6 +167,30 @@ Design notes: [PAYMENT_METHODS.md](PAYMENT_METHODS.md), [BANK_RATES.md](BANK_RAT
   `transaction` (transfers excluded), planned dues and expected income per month, and
   `dueHandling` (overdue, this month, next month, later). Shown at `/payment/cashflow`.
 
+### 6a. Transaction summaries and paging (added 2026-11-30)
+
+- **`transactionsummary`** (one row per account) and **`transactionmonthlysummary`** (one row per
+  account per `YYYY-MM`) hold the count of active transactions and the income and expense counts and totals.
+  Three triggers on `transaction` (`transaction_summary_insert` / `_update` / `_delete`) keep them current
+  for every write path. Only status `A` rows count. A change of status, amount, type, date or account
+  moves the figures from the old row to the new one. Months that fall to zero keep a zero row, so
+  queries filter on `transactioncount > 0`.
+- **Rebuild / repair:** re-run `DBBackup/Migrations/2026_11_30_transaction_summaries.sql`. It is idempotent
+  and rebuilds both tables from the ledger.
+- **Paging** (`Traits/TransactionPaging`): `/transaction/list` and `/account/info/{id}` read one page
+  (`?page=N`, 10 rows) and never the whole ledger:
+  1. The total and page count are `SUM(transactioncount)` from `transactionsummary`, with no `COUNT(*)`.
+  2. The page's ids come from an index-ordered query
+     (`idx_transaction_account_status_created`: account, status, createddatetime, id). The full rows are
+     then read for only those ids.
+  3. Running balances start from each account's balance before the page: its current balance minus
+     the effect of every newer row. This matches what the old all-rows view showed.
+  Source labels are read for the page's rows only. Out-of-range pages clamp to the first or last page.
+- **Fallback:** until the migration runs, the count uses `COUNT(*)` and the monthly card is empty, so the
+  pages still work.
+- The Dashboard (`/account/list`, latest 20) and the reports (date range, CSV export of the table)
+  keep in-browser paging.
+
 ---
 
 ## 7. Auth, sessions and errors

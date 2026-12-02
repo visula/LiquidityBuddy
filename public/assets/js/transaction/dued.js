@@ -1,45 +1,42 @@
 $(document).ready(function(){
     var $dued = $('#dued');
+    // Item-wise table: each due has its own checkbox and amount (due_items.js)
+    var items = LB.DueItems($dued.find('#dued-table'), refresh);
 
-    function selectedTotal() {
-        var total = 0;
-        $dued.find('.dued-row:not(.d-none) .payment-check:checked').each(function () {
-            total += parseFloat($(this).data('outstanding')) || 0;
-        });
-        return Math.round(total * 100) / 100;
+    function mode() {
+        return $dued.find('input[name="dued-mode"]:checked').val();
     }
 
     function refresh() {
-        var total = selectedTotal();
-        var partial = $dued.find('input[name="dued-mode"]:checked').val() === 'partial';
-
-        $dued.find('#dued-selected-total').val(total.toFixed(2));
-        $dued.find('#amount').prop('readonly', !partial);
-        if (!partial) {
-            $dued.find('#amount').val(total.toFixed(2));
-        } else if (LB.amountValue($dued.find('#amount').val()) > total) {
-            $dued.find('#amount').val(total.toFixed(2));
-        }
+        var current = mode();
+        $dued.find('#dued-pay-total').val(LB.money(items.total()));
+        $dued.find('#dued-actual-help').toggleClass('d-none', current !== 'actual');
+        $dued.find('#dued-partial-help').toggleClass('d-none', current !== 'partial');
+        $dued.find('#dued-amount-label').text(current === 'actual' ? 'Total actually paid' : 'Total to pay');
     }
 
-    // Payables vs receivables: only one kind can be settled per payment
+    // Payables vs receivables: only one kind can be settled at a time
     $dued.find('input[name="dued-direction"]').on('change', function () {
         var direction = $(this).val();
-        $dued.find('.payment-check, #dued-select-all').prop('checked', false);
-        $dued.find('.dued-row').each(function () {
-            $(this).toggleClass('d-none', $(this).data('direction') !== direction);
-        });
+        items.setDirection(direction);
         $dued.find('#dued-account-label').text({ IN: 'Receive into account:', TRANSFER: 'Transfer from account:' }[direction] || 'Pay from account:');
         $dued.find('#dued-payment-btn').text({ IN: 'Collect Selected', TRANSFER: 'Transfer Selected' }[direction] || 'Settle Selected');
+    });
+
+    $dued.find('input[name="dued-mode"]').on('change', function () {
+        items.setMode(mode());
+    });
+
+    // An amount typed while in "Pay in full" switches to "Paid a different amount" (the table already did; show it)
+    $dued.find('#dued-table').on('lb:due-mode', function (event, newMode) {
+        $dued.find('input[name="dued-mode"][value="' + newMode + '"]').prop('checked', true);
         refresh();
     });
 
     // Plan dues know their account, method and budget: preselect them when every
     // selected due agrees (the user can still change them)
     function applyItemDefaults() {
-        var $rows = $dued.find('.dued-row:not(.d-none)').filter(function () {
-            return $(this).find('.payment-check').is(':checked');
-        });
+        var $rows = $($.map(items.selected(), function (item) { return item.$row.get(0); }));
         var same = function (attr) {
             var values = $.unique($rows.map(function () { return $(this).attr(attr) || ''; }).get());
             return (values.length === 1 && values[0]) ? values[0] : null;
@@ -60,47 +57,31 @@ $(document).ready(function(){
         }
     }
 
-    $dued.on('change', '.payment-check, #dued-select-all', applyItemDefaults);
-
-    $dued.find('#dued-select-all').on('change', function () {
-        $dued.find('.dued-row:not(.d-none) .payment-check').prop('checked', $(this).is(':checked'));
-        refresh();
-    });
-
-    $dued.on('change', '.payment-check, input[name="dued-mode"]', refresh);
+    $dued.on('change', '.payment-check, .due-group-check, .due-select-all', applyItemDefaults);
 
     $dued.find('#dued-payment-btn').on('click', function () {
-        var payableIds = [];
-        $dued.find('.dued-row:not(.d-none) .payment-check:checked').each(function () {
-            payableIds.push($(this).val());
-        });
-
-        if (payableIds.length === 0) {
-            LB.showError('Please select at least one due.');
+        var problem = items.problem();
+        if (problem) {
+            LB.showError(problem);
             return;
         }
 
-        var mode = $dued.find('input[name="dued-mode"]:checked').val();
-        var amount = LB.amountValue($dued.find('#amount').val());
+        var current = mode();
 
-        if (amount <= 0) {
-            LB.showError('Please enter the amount to pay.');
-            return;
-        }
-
-        LB.post('js-request/payment/settle', {
-            payable_ids: payableIds,
-            mode: mode,
-            amount: amount.toFixed(2),
+        // One payment per due, all saved together (or none)
+        LB.post('js-request/payment/settle-items', {
+            items: items.payload(),
+            mode: current,
             account_id: $dued.find('#current-account-list').val(),
             payment_method: LB.paymentMethodOf($dued),
             budget_id: $dued.find('#budget-list').val(),
             description: $dued.find('#description').val(),
             reference: $dued.find('#reference').val()
-        }, function () {
+        }, function (response) {
+            LB.flash(response.response);
             window.location.reload();
         }, null, $(this));
     });
 
-    refresh();
+    items.setMode(mode());
 });

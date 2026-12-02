@@ -5,6 +5,175 @@ each section. Commit hashes are on branch `feature/monthly-payment-plan`. Last u
 
 ---
 
+## 2026-12-01 — "Due section disabled": stale scripts and greyed amount boxes (not committed)
+
+- On the user's live page the Dues tab worked: no JS errors, nothing disabled. The likely causes:
+  - the browser had cached old scripts;
+  - the amount boxes looked disabled. They were `disabled` until the row was ticked, which greys them out and swallows
+    clicks.
+- **Fixes:**
+  - `theme.css`, `default.js`, `due_items.js`, `dued.js` and `income.js` are linked with `?v=<filemtime>`, so a change
+    is always fetched.
+  - Amount boxes are never `disabled`; they are `readonly` and use `.lb-due-pay-off` until the row is ticked.
+  - Clicking a row (or its amount) ticks it. Clicking a group row ticks all its shown months, or unticks them when all
+    are ticked. This is decided from the months, because an indeterminate checkbox's own state was unreliable.
+  - In *Pay in full* a note says how to change an amount.
+  - Follow-up: the user still found that amounts couldn't be typed (Transactions → New). A ticked row's amount is now
+    typeable in every mode. Typing in *Pay in full* switches the mode to *Paid a different amount*: the table fires the
+    `lb:due-mode` event and `dued.js` sets the radio. Switching back to *Pay in full* resets the amounts to the
+    outstanding. Verified on the live page: 15 of 15 checks passed, plus the earlier 27 of 27.
+- **Verified:** on the live page, read-only with the save call stubbed, 12 of 12 new checks and 27 of 27 earlier
+  checks passed.
+
+## 2026-12-01 — Due lists show only what is due; future dues on request (not committed)
+
+- User request: "clear the UI and show only due items, with an option to add future dues".
+- The table (`due_items_table.php` / `due_items.js`) shows only overdue dues and this month's. Later dues have the
+  `due-future` class and appear only through **+ Add future dues (n)**. Hiding them again unticks them.
+  The tab counts include due-now dues only.
+- Cleaner table: tick · Item · Due · Outstanding · Amount.
+  - Group rows are built in JS from the shown months, e.g. *Oct 2026 + Nov 2026 + Dec 2026 unpaid · 15,705.00 owed*.
+  - Inside a group, each row shows only its month.
+  - The Dued tab's "Selected outstanding" field and the long hints were removed.
+- **Verified:** a headless browser test on the signed-in page passed 27 of 27 checks, and a screenshot was checked.
+  The live database was not touched.
+
+## 2026-12-01 — Dues and planned incomes item by item, with carried-forward months (not committed)
+
+- User request: amounts are entered **per item, not as one total**; and because most monthly plan items repeat every
+  month, an unsettled earlier month must show as an addition in the due list.
+- One table for both tabs: `Views/Transaction/due_items_table.php` + `js/transaction/due_items.js` (`LB.DueItems`).
+  Each due has its own checkbox and amount. Dues are grouped by plan; an open-ended item with an earlier unsettled month
+  shows *Carried forward X (Oct 2026 not settled) + Nov … + Dec … = total owed*. Ticking the group row selects all its months.
+- New route `POST /js-request/payment/settle-items` → `PlanController::settleItems` → `PlanService::settleDueItems`
+  (mode full / partial / actual). Each item is **its own payment** (standalone, matching the rule that accounts are
+  never pooled), oldest due first, all in one transaction. Errors name the item and due date. The Dued tab and Income
+  tab both use it; `settle` / `settle-actual` remain for the month view and older front ends.
+- **Verified:** a headless browser test passed 29 of 29 checks (grouping, per-item amounts, modes, direction switch,
+  Income tab, One Time unchanged). On the Docker test copy:
+  - Tab - Sampath: October paid 5,000 instead of 5,235, so its due and plan month became 5,000; November was paid 5,235.
+    The account fell by exactly 10,235.
+  - Salary October was received as 290,000, so its plan became 290,000; Investment Return was received as planned
+    (+362,000 in total).
+  - A partial payment and a full payment of two items both worked.
+  - A call where one item was over its outstanding, and a call with insufficient funds, both wrote nothing, including
+    the plan change.
+  - The live database was not touched.
+
+## 2026-11-30 — Planned incomes in the Income tab (not committed)
+
+- The Income tab has a new option, **Planned income (n)**: a list of the open planned receivables (the IN dues from
+  `duedTabPayables`). Choosing one prefills the amount and the item's own account / method / budget.
+  - The planned amount settles through `/js-request/payment/settle`.
+  - A different amount goes through `/js-request/payment/settle-actual`, so the plan follows what was received.
+  - Details in [PAYMENT_METHODS.md](PAYMENT_METHODS.md).
+- Files: `Transaction/income_trans_module.php`, `transaction/income.js`. A hoisting bug found in testing (a second
+  `var $income` in the click handler shadowed the tab) was fixed.
+- **Verified:** a headless test on the real signed-in `/transaction/add` page ran 17 checks, all passing (list, prefill, modes, endpoints,
+  One Time unchanged). On the Docker test copy: Investment Return was received as planned (settled, 72,000), and SLT
+  7,479.64 was received as 7,000 (due and plan month → 7,000). The account rose by exactly 79,000. The live database was not touched.
+
+## 2026-11-30 — Dues: settle with the amount actually paid, more or less (not committed)
+
+- New settle mode, *Paid a different amount* (Dued tab) / *Different amount* (month view), and route
+  `POST /js-request/payment/settle-actual` → `PlanController::settleActual` → `PlanService::settleDueAtActual`.
+  The rules are in [PAYMENT_METHODS.md](PAYMENT_METHODS.md).
+  - Monthly plan / recurring dues change to what was paid.
+  - Installment plans keep their total: extra is paid ahead, and a shortfall moves to the next installment.
+- *Decision:* it lives in PlanService (not PurchaseService) because a plan month must change through `planEntryUpdate`,
+  which keeps plan entries, dues and linked shares in line. *Decision:* one due at a time, so the change is never ambiguous.
+- Error ids **0099** (one due only) and **0100** (more than the plan owes / a shortfall on the last installment) are now used.
+- Pages that reload show the result through a one-time notice, `LB.flash` in `default.js`.
+- **Verified:** a rolled-back probe on the live data ran 21 checks, all passing. Electricity 30,000 → 28,450 with E-Bill following
+  (15,000 → 14,225); Netflix paid more; installment paid more / less with the plan total unchanged; both refusals; two dues refused;
+  exact amount = full; a recurring due; plan entries still equal their dues. Row counts, the payable sum and the balances were
+  unchanged afterwards. A headless UI test of the Dued tab ran 14 checks, all passing. Routes and lint were checked.
+- **Data finding:** the 11 legacy `purchase` payment plans have `usersessionid` NULL, so their 13 open installments never show
+  in anyone's Dues tab. Not changed; it needs your decision. The probe borrowed two of them inside the rolled-back test only.
+
+## 2026-11-30 — Amount fields: a comma no longer acts as a decimal point (not committed)
+
+- **Bug:** typing 1500 in the transaction Amount field showed **1.00** after leaving the field (12,345.6 became 12.00).
+  `default.js` formatted the value to "1,500.00", then a second leave-field handler in `transaction/proccess.js` ran
+  `parseFloat("1,500.00")`, got 1, and wrote "1.00" back.
+- **Fix:** removed the duplicate `#amount` handlers in `proccess.js`. `AMOUNT_FIELDS` in `default.js` now covers every money
+  input: budget, credit limits, quick-add amount and fee, internal fee, recurring, plan entry / item / advance / settle,
+  purchase unit price and discount, or the `lb-amount` class. Raw `parseFloat` reads of money fields were replaced with
+  `LB.amountValue` (purchase.js, create_budget.js, quick.js, month.js). Money display is pinned to `en-US`
+  (`LB.money`, cash flow and dashboard charts), so no browser locale shows a comma as a decimal point.
+  The server was already correct: `toAmount()` strips commas.
+- **Verified:** a headless Edge test loading the real scripts, 17 checks (typing, leaving and re-focusing fields, a typed comma,
+  2,500,000, budget, bank charge, purchase line total). All pass now. The same test against the previous scripts reproduces
+  the bug (1500 → "1.00"). `node --check` passes on every changed file. Rule §4 in [rules.md](rules.md) is updated.
+
+## 2026-11-30 — October settlement through Standby UNDONE (data change, at your request)
+
+- **Rule (yours): accounts are standalone.** Each plan item's dues settle through that item's own account. Never route
+  several items' dues through one hub account such as Sampath: Standby.
+- The October settlement below was reversed on the live database:
+  - payments 247–269, ledger rows 299–322 and their 23 `duepaid` allocations were removed;
+  - the 23 dues were restored to open (status P, paid 0, no paid date, the original timestamps);
+  - Standby went back 57,782.13 → **682.10** and WE Handler 50,000.00 → **0.00**.
+- How: one SQL transaction with pre- and post-condition checks, dry-run first with ROLLBACK. Afterwards it was compared with
+  the pre-settlement backup: every table matches it except the later, unrelated recurring Salary (payment 270, ledger row 323,
+  `duepaid` 150, Sampath Main Account +292,025) and app timestamps on two November plan rows.
+- Backups: `liquiditybuddy_before_october_settle.sql` (before settling) and `liquiditybuddy_before_october_undo.sql`
+  (just before undoing), both in the scratchpad.
+- October now has 23 open dues again (Rs. 725,909.25). To settle them, each plan item needs its own account
+  (Monthly Plan → Plan items), or the account is chosen per due when settling.
+
+## 2026-11-30 — October 2026 plan dues settled on the live database (data change, approved; later undone, see above)
+
+- The 23 open October 2026 dues were settled through the ledger at your request, each on its due date.
+  Income and expenses went through `settlePayables`; the one transfer went through `internalTransfer` with its due allocation.
+  - 4 IN, Rs. 391,504.64: Salary, Investment Return, E-Bill, SLT
+  - 18 OUT, Rs. 284,404.61
+  - 1 TRANSFER, Rs. 50,000: Weekly Expense, Standby → WE Handler
+- *Decision (yours):* every settlement went through **Sampath: Standby**, because none of the imported plan items has an account.
+  The plan items were **not** changed: November onwards still needs an account chosen when settling, or set on each item.
+- Balances: Standby 682.10 → 57,782.13; WE Handler 0.00 → 50,000.00.
+- Checked before running: a dry run in a rolled-back transaction gave the same result.
+- Checked afterwards: 0 October dues open, 23 settled in full, 23 payments each linked through `duepaid`, 24 ledger rows,
+  and November's 23 dues untouched.
+- Backup taken before the change: scratchpad `liquiditybuddy_before_october_settle.sql`.
+- Seen during the run: a recurring "Monthly Salary" of Rs. 297.00 was posted to Sampath Main Account at 15:22 when the app was opened.
+  It is unrelated to this change.
+
+## 2026-11-30 — Clean glass UI (not committed)
+
+- `theme.css` foundation rewritten as one system: tokens, a calm fixed gradient page, frosted surfaces
+  (`--lb-surface` cards, `--lb-surface-strong` for menus, dialogs and sticky cells), a light glass top bar, and **one accent**.
+  Every Bootstrap blue (buttons, outline buttons, links, checks, radios, focus rings, pagination, `text-primary`) now uses the
+  brand purple. Tabs are a glass segmented control. Badges and alerts are soft tinted glass. Links are underlined on hover only.
+- Layout: `navbar-light`, and the bar expands at `xl` (1200px). Below that it collapses into a frosted list; between
+  1200 and 1400px the top-level icons are hidden, so labels never wrap.
+- `plan.css`: the year grid's sticky first column and footer use `--lb-surface-strong`, so scrolled amounts don't show
+  through. Full-width (`container-fluid`) pages line their title up with the content (`:has()`).
+- **Verified:** before/after screenshots at 1366px (dashboard, transactions, payment methods, plan grid, payments,
+  cash flow, login), plus 390px phone views and the open phone menu, with headless Edge against the Docker test stack.
+  Not checked in Safari or Firefox (`:has()` needs Firefox 121+; older versions only miss the plan title alignment).
+
+## 2026-11-30 — Transaction summaries, server paging and indexes (not committed)
+
+- **Migration** `DBBackup/Migrations/2026_11_30_transaction_summaries.sql`: the `transactionsummary` and
+  `transactionmonthlysummary` tables, three triggers on `transaction`, a backfill, and 10 indexes on existing
+  tables (transaction, account, payment, paymentplan, payable, budget, paymentmethod, purchase). It adds indexes
+  through a temporary procedure that checks `information_schema`, so the same file runs on MySQL and MariaDB.
+  See [architecture.md](architecture.md) §6a.
+- **Init file** `DBBackup/Full/liquiditybuddy_full_2026-11-30.sql` was rebuilt as "the live backup plus this migration",
+  dumped from a clean MySQL 8.4 copy: 36 tables, 28 triggers. The pre-migration backup is in the scratchpad.
+- **Paging:** `/transaction/list` and `/account/info/{id}` page on the server (`?page=N`). Before this, every
+  transaction was rendered into the HTML and hidden in the browser.
+- *Decision:* triggers rather than PHP keep the summaries, because older code paths insert transactions without
+  `recordPayment()`. *Decision:* the summary is per account, not per user, because `transaction` has no owner column.
+  The user total is the sum over the user's active accounts.
+- **Verified:** on a throwaway MySQL 8.4 copy, the migration ran twice and the summaries matched the ledger exactly
+  (111 rows, 9 accounts, 15 months). Ten trigger cases kept both tables exact (insert, amount, type, month, account,
+  status D/A, NULL date, deletes). The full chain of 14 migrations plus a re-run passed on MariaDB 10.11. Paged rows
+  and running balances matched the old full list for all 11 accounts and the combined list, on both the summary path
+  (Docker) and the fallback path (live DB). The pages returned 200, with clamping of `?page=99999` / `abc`.
+- **Not applied to the live local database** (`mysql-container`); that waits for approval (rules §11).
+
 ## 2026-11-30 — Full backup and Docker setup (not committed)
 
 - **Full backup** `DBBackup/Full/liquiditybuddy_full_2026-11-30.sql`, taken from the local `mysql-container`

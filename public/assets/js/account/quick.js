@@ -30,7 +30,7 @@ $(document).ready(function () {
     function reload() { window.location.reload(); }
 
     function amountValue() {
-        return parseFloat(String($('#quick-amount').val()).replace(/,/g, '')) || 0;
+        return LB.amountValue($('#quick-amount').val());
     }
 
     // ---- Bank product link -------------------------------------------------
@@ -228,7 +228,7 @@ $(document).ready(function () {
                 to_account: $('#quick-to-account').val(),
                 budget: budget,
                 channel: withCharge ? ($('#quick-channel').val() || '') : '',
-                fee: (withCharge && feeTouched) ? (parseFloat($('#quick-fee').val()) || 0).toFixed(2) : '',
+                fee: (withCharge && feeTouched) ? LB.amountValue($('#quick-fee').val()).toFixed(2) : '',
                 description: description
             }, common), reload, '#quick-error', $btn);
         }

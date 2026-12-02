@@ -60,6 +60,20 @@ LB.post = function (path, data, onSuccess, errorTarget, $button) {
         });
 };
 
+/** A one-time notice shown at the top of the next page load (for actions that reload the page). */
+LB.flash = function (message) {
+    try { if (message) { window.sessionStorage.setItem('lb-flash', String(message)); } } catch (e) { /* storage off: no notice */ }
+};
+
+$(function () {
+    var message = null;
+    try { message = window.sessionStorage.getItem('lb-flash'); window.sessionStorage.removeItem('lb-flash'); } catch (e) { return; }
+    if (!message) { return; }
+    var $notice = $('<div class="alert alert-success alert-dismissible fade show" role="status"><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>');
+    $notice.prepend(document.createTextNode(message)).css('white-space', 'pre-line');   // one line per settled item
+    $('<div class="container"></div>').append($notice).insertAfter('.lb-page-header');
+});
+
 /**
  * Re-render one region of the current page from the server and swap it in, instead of
  * reloading the whole page. The region is the same markup the page renders, so the table
@@ -92,8 +106,17 @@ LB.amountValue = function (value) {
 /**
  * Amount fields show thousands separators when they lose focus and go back to plain
  * digits while being edited, so typing never fights the separators.
+ * A comma is only ever a thousands separator; the decimal point is always ".".
+ * Every money input is listed here (or carries the lb-amount class). Read their values with
+ * LB.amountValue, never parseFloat: parseFloat("1,500.00") is 1.
  */
-var AMOUNT_FIELDS = '#amount, input[name="amount"]';
+var AMOUNT_FIELDS = [
+    '#amount', 'input[name="amount"]', '.lb-amount',
+    '#budget-amount', '#credit-limit', '#method-credit-limit',
+    '#quick-amount', '#quick-fee', '#internal-fee', '#recurring-amount',
+    '#plan-entry-amount', '#plan-item-amount', '#advance-amount', '#plan-settle-amount',
+    '.item-unit-price', '.item-discount'
+].join(', ');
 
 /** While typing: digits and one decimal point, at most two decimal digits. */
 LB.amountTyping = function (raw) {
@@ -128,8 +151,9 @@ $(document).on('focus', AMOUNT_FIELDS, function () {
     $field.val(String($field.val()).replace(/,/g, ''));
 });
 
+/** Display format for money: always "1,234.50", whatever the browser's language (some locales write "1.234,50"). */
 LB.money = function (value) {
-    return Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 /**

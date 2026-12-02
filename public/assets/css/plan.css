@@ -100,7 +100,7 @@
     position: sticky;
     left: 0;
     z-index: 1;
-    background: var(--lb-surface);
+    background: var(--lb-surface-strong);
     min-width: 12rem;
     max-width: 16rem;
     white-space: normal;
@@ -177,7 +177,7 @@
 .plan-grid tfoot td,
 .plan-grid tfoot th {
     font-weight: 600;
-    background: var(--lb-surface);
+    background: var(--lb-surface-strong);
 }
 
 .plan-grid tfoot tr.plan-net-row td,

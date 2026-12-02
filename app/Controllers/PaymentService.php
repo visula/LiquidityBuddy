@@ -25,6 +25,7 @@ class PaymentService extends AccountService
     use Traits\RecurringPayments;
     use Traits\InterestPosting;
     use Traits\InternalTransfers;
+    use Traits\TransactionPaging;
 
     protected $paymentMethodTypes = [
         'CASH'          => 'Cash',
@@ -1125,16 +1126,32 @@ class PaymentService extends AccountService
     /**
      * Source label for each transaction the user owns (TransactionSessionID => label).
      * Only transactions that were posted through the payment ledger have one; older rows get no entry.
+     * Pass $transactionIDs (one page of the list) to read only those rows.
      */
-    protected function transactionSourceLabels(string $userID): array
+    protected function transactionSourceLabels(string $userID, ?array $transactionIDs = null): array
     {
-        $rows = $this->db()->table('transaction t')
+        if ($transactionIDs !== null) {
+            $transactionIDs = array_values(array_filter($transactionIDs, function ($id) {
+                return $this->isSessionID($id);
+            }));
+
+            if ($transactionIDs === []) {
+                return [];
+            }
+        }
+
+        $builder = $this->db()->table('transaction t')
             ->select('t.sessionid AS TransactionSessionID, pay.direction AS PaymentDirection, pay.linktype AS PaymentLinkType, pay.linksessionid AS PaymentLinkSessionID')
             ->join('account a', 'a.sessionid = t.accountsessionid')
             ->join('payment pay', 'pay.sessionid = t.paymentsessionid')
             ->where('a.usersessionid', $userID)
-            ->where('t.status', 'A')
-            ->get()->getResultArray();
+            ->where('t.status', 'A');
+
+        if ($transactionIDs !== null) {
+            $builder->whereIn('t.sessionid', $transactionIDs);
+        }
+
+        $rows = $builder->get()->getResultArray();
 
         $linkLabels = $this->linkLabels($userID, $rows);
         $sources = [];

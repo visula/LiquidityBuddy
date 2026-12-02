@@ -193,6 +193,13 @@
                 <?php } ?>
               </div>
             </div>
+            <?php if (! empty($monthlySummary)) { ?>
+            <div class="col-12">
+              <div class="lb-card">
+                <?= view('Transaction/monthly_summary_module', ['monthlySummary' => $monthlySummary, 'title' => 'Monthly summary (last 6 months)']) ?>
+              </div>
+            </div>
+            <?php } ?>
         </div>
     </div>
 

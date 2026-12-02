@@ -8,7 +8,7 @@ $(document).ready(function () {
 
     var data = JSON.parse(source.textContent);
     var money = function (value) {
-        return Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
 
     new Chart(canvas, {

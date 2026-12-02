@@ -6,7 +6,7 @@ not even PHP, Composer or MySQL.
 
 | Container | Image | What it does | Port on your machine |
 |-----------|-------|--------------|----------------------|
-| `liquiditybuddy-app` | `liquiditybuddy-app` (built from `Dockerfile`) | PHP 8.3 + Apache, serves `public/` | **8080** → http://localhost:8080 |
+| `liquiditybuddy-app` | `liquiditybuddy-app` (built from `Dockerfile`) | PHP 8.3 + Apache, serves `public/` | **8080** â†’ http://localhost:8080 |
 | `liquiditybuddy-mysql` | `mysql:8.4` | Database `liquiditybuddy` | **3307** (for HeidiSQL / Workbench) |
 
 To set it up without Docker (XAMPP or `php spark serve`), see [LOCAL_SETUP.md](LOCAL_SETUP.md).
@@ -43,7 +43,7 @@ password is the one it had when the backup was taken.
 
 1. `db` starts MySQL with an empty volume (`lb-mysql-data`). Because the volume is empty, MySQL runs
    the backup mounted at `/docker-entrypoint-initdb.d/`. That creates `liquiditybuddy` with its
-   34 tables, the data and 25 triggers.
+   36 tables (including the transaction summaries), the data and 28 triggers.
 2. The health check waits until MySQL accepts connections, so the import has finished.
 3. `app` starts. Its database settings come from environment variables in `docker-compose.yml`
    (host `db`, port 3306). These override the repo's `.env`, which is not copied into the image.
@@ -111,7 +111,7 @@ DB_PASS=secret scripts/backup-db.sh liquiditybuddy-mysql
 ```
 
 It writes `DBBackup/Full/liquiditybuddy_full_YYYY-MM-DD.sql` and prints the table and trigger
-counts (34 and 25 today). It stops with an error if the dump didn't finish.
+counts (36 and 28 today). It stops with an error if the dump didn't finish.
 
 ## 6. Start over from a backup
 
@@ -140,7 +140,7 @@ docker compose exec db mysql -uroot -proot -N -e "
   UNION ALL SELECT 'triggers', COUNT(*) FROM information_schema.triggers WHERE trigger_schema = 'liquiditybuddy';"
 ```
 
-You should see `tables 34` and `triggers 25`. Then sign in at http://localhost:8080. **Payments**,
+You should see `tables 36` and `triggers 28`. Then sign in at http://localhost:8080. **Payments**,
 **Cash flow** and **Monthly Plan** should all open.
 
 ## 8. Troubleshooting

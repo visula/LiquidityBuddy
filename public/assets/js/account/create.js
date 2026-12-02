@@ -15,7 +15,7 @@ $(document).ready(function () {
 
     $('#amount').on('focusout', function () {
         if ($(this).val() == '') { $(this).val(0); }
-        $('#amount').val(LB.amountValue($(this).val()).toFixed(2));
+        $('#amount').val(LB.amountFixed($(this).val()));
 
         if ($(this).val() != '' && $(this).val() != '0.00') {
             $('.error-message').html('&nbsp;');

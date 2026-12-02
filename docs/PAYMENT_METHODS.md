@@ -66,6 +66,8 @@ the account owes money.
 | `/js-request/payment/income`   | `type (one-time/monthly/till), amount, account_id, payment_method?, budget_id, collection_plan?` |
 | `/js-request/account/transferred` | `amount, from_account, to_account, payment_method?, budget, description?` |
 | `/js-request/payment/settle` (alias `/payment/dued`) | `payable_ids[] or payment_plan_id, mode (full/partial), amount (partial), account_id, payment_method?, budget_id` |
+| `/js-request/payment/settle-actual` | `payable_ids[]` (exactly one), `amount` (what was actually paid), `account_id, payment_method?, budget_id, description?, reference?`. See *Paid a different amount* below |
+| `/js-request/payment/settle-items` | `items[] = {payable_id, amount}`, `mode (full/partial/actual), account_id, payment_method?, budget_id, description?, reference?`. Item by item, see below |
 | `/js-request/payment-method/create` | `account_id, name, type, reference?, credit_limit?, is_default?` |
 | `/js-request/payment-method/update` | `payment_method_id` + any of the create fields except account |
 | `/js-request/payment-method/delete` | `payment_method_id` (soft delete) |
@@ -76,6 +78,55 @@ Errors return HTTP 422 (401 when the session has expired) with
 
 Pages: `/payment-method/list`, `/payment/history[?account=]`, `/payment/dashboard[?period=]`,
 and the **Dued** tab on the transaction screens.
+
+## Item-wise dues and carried-forward months
+
+The Dued tab and the Income tab's planned incomes share one table (`Views/Transaction/due_items_table.php`,
+`js/transaction/due_items.js`). Every due has its own checkbox **and its own amount**; there is no single total to split.
+
+- **Pay in full**: each amount is fixed to that due's outstanding.
+- **Partial payment**: each due gets the amount in its row (at most its outstanding); the rest stays open.
+- **Paid a different amount**: each due gets the amount in its row, more or less than expected, and its plan changes
+  (`settleDueAtActual`, below).
+- `PlanService::settleDueItems` settles each item as **its own payment**, oldest due first, all in one DB transaction:
+  if one item fails (funds, over its outstanding, ...) nothing is written, and the error names the item and due date.
+
+**Only what is due.** The table shows overdue dues and this month's (due date up to the end of this month); the tab
+counts (*Payables (n)*, *Planned income (n)*) count only those. **+ Add future dues (n)** shows the later ones (next
+month's plan dues, future installments) and **Hide future dues** hides them again, unticking any that were ticked, so a
+hidden due is never paid by accident. Months beyond next month are in the Monthly Plan.
+
+**Carried forward.** When two or more dues of the same plan are shown they are grouped under one row, e.g.
+*Tab - Sampath · Oct 2026 + Nov 2026 + Dec 2026 unpaid · 15,705.00 owed*, and the current month's row shows
+"+ 10,470.00 carried forward = 15,705.00 to settle". Ticking the group row selects all its shown months.
+Installment plans show "n installments · x owed".
+
+## Receiving planned income (Income tab)
+
+The Income tab has a fourth option, next to One Time / Monthly / Until: **Planned income (n)**. It lists the open planned
+receivables item by item (the `IN` dues the Dued tab shows: monthly plan income and recurring income), grouped and with
+carried-forward months as above.
+
+- Tick each income received and enter what was received for it; the total is shown. When every ticked item has the same
+  own account, method and budget, those are filled in. Accounts are standalone, so the form never defaults to a shared one.
+- **Receive** → `/js-request/payment/settle-items` with `mode=actual`: an amount equal to the plan settles it as planned,
+  a different one changes that month's plan to what was received.
+- The ledger, `duepaid` allocation and plan month are the same as when collecting the due from the Dued tab.
+
+## Paid a different amount (more or less than expected)
+
+A third settle mode, next to *Pay in full* and *Partial payment*: **Paid a different amount**, in the Dued tab, or
+**Different amount** in the Monthly Plan month view. Each selected due gets what was actually paid for it
+(`PlanService::settleDueAtActual`, called once per item by `settleDueItems`). The payment itself still goes through `settlePayables()`, and every change is
+atomic: if the payment fails, nothing changes.
+
+| Due comes from | Paid less | Paid more |
+|----------------|-----------|-----------|
+| Monthly plan item, recurring rule (a bill for that period) | The due becomes the amount paid and is settled. A plan month changes through `planEntryUpdate`, so its plan entry and linked shares follow (e.g. E-Bill = half the Electricity bill). | Same: the due becomes the larger amount and is settled. |
+| Installment plan (purchase, ...; the total is fixed) | This installment becomes the amount paid and is settled. The shortfall is added to the next open installment. On the last open installment this is refused (0100): use *Partial payment* instead. | One payment: this installment is settled, and the extra pays ahead on the next installments in due-date order. More than the plan still owes is refused (0100). |
+
+Exactly the expected amount behaves like *Pay in full*. The single-due endpoint `settle-actual` refuses more than one due
+(0099); several dues go through `settle-items`. The success message says what changed, e.g. *"Paid 28,450.00 (expected 30,000.00). Due of 2026-11-30 changed from 30,000.00 to 28,450.00."*
 
 ## Payments dashboard
 

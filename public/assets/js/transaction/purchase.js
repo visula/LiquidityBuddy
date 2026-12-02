@@ -1,27 +1,20 @@
 $(document).ready(function(){
-    $(document).on('input','.item-units, .item-unit-price, .item-discount',function() {
-         var amount = $(this).val().replace(/[^\d.]/g, '');
+    // Unit price and discount are money fields: typing and "1,234.50" formatting come from default.js.
+    // Units are a plain number (no thousands separators).
+    $(document).on('input','.item-units',function() {
+        var units = $(this).val().replace(/[^\d.]/g, '');
 
         // Remove leading zeros
-        amount = amount.replace(/^0+(?!\.|$)/, '');
+        units = units.replace(/^0+(?!\.|$)/, '');
 
         // Allow only one decimal point
-        if (amount.indexOf('.') !== -1) {
-            // Remove any additional decimal points
-            amount = amount.substring(0, amount.indexOf('.') + 1) + amount.substring(amount.indexOf('.') + 1).replace(/\./g, '');
+        if (units.indexOf('.') !== -1) {
+            units = units.substring(0, units.indexOf('.') + 1) + units.substring(units.indexOf('.') + 1).replace(/\./g, '');
         }
 
-        $(this).val(amount);
-    }).on('focusout','.item-unit-price, .item-discount',function() {
-        var amount = 0;
-        amount = parseFloat($(this).val());
-
-        $(this).val(amount.toFixed(2));
+        $(this).val(units);
     }).on('focusout','.item-units',function() {
-        var amount = 0;
-        amount = parseFloat($(this).val());
-
-        $(this).val(amount);
+        $(this).val(LB.amountValue($(this).val()));
     });
 
     $('#additem').on('change', function(){
@@ -89,9 +82,9 @@ $(document).ready(function(){
                 $(`#discount-${index}`).val('0.00');
                 continue;
             }
-            units = parseFloat($(`#units-${index}`).val()) || 0;
-            unitPrice = parseFloat($(`#unit-price-${index}`).val()) || 0;
-            discount = parseFloat($(`#discount-${index}`).val()) || 0;
+            units = LB.amountValue($(`#units-${index}`).val());
+            unitPrice = LB.amountValue($(`#unit-price-${index}`).val());
+            discount = LB.amountValue($(`#discount-${index}`).val());
 
             if($(`#discount-per-unit-${index}`).is(':checked')){
                 discount = (discount * units);
@@ -146,9 +139,9 @@ $(document).ready(function(){
                 }
 
                 name = $(`#name-${index}`).val();
-                units = parseFloat($(`#units-${index}`).val()) || 0;
-                unit_price = parseFloat($(`#unit-price-${index}`).val()) || 0;
-                discount = parseFloat($(`#discount-${index}`).val()) || 0;
+                units = LB.amountValue($(`#units-${index}`).val());
+                unit_price = LB.amountValue($(`#unit-price-${index}`).val());
+                discount = LB.amountValue($(`#discount-${index}`).val());
 
                 if($(`#discount-per-unit-${index}`).is(':checked')){
                     discount = (discount * units);
