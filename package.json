@@ -1,0 +1,11 @@
+{
+  "name": "liquiditybuddy",
+  "private": true,
+  "description": "Shortcuts only: LiquidityBuddy is a PHP (CodeIgniter 4) app. npm install runs composer install; npm start runs php spark serve.",
+  "scripts": {
+    "postinstall": "composer install",
+    "start": "php spark serve",
+    "routes": "php spark routes",
+    "test": "php vendor/bin/phpunit"
+  }
+}

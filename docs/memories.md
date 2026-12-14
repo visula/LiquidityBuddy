@@ -5,6 +5,37 @@ each section. Commit hashes are on branch `feature/monthly-payment-plan`. Last u
 
 ---
 
+## 2026-12-14 — Shopping cart: saved shop items, units, common discount (not committed)
+
+- User request: purchases as a separate section, with a shop's items in a cart, units per item, the final amounts
+  shown, checkout from the cart, and one **common discount** for the whole bill "so people can purchase without
+  knowing the discounts".
+- New page `GET /purchase/cart` (`CartController`, `Views/Purchase/cart.php`, `js/purchase/cart.js`), menu
+  *Transactions → Shopping cart*. Saved items per shop (search, add, edit, remove), new items, cart lines (qty, unit,
+  unit price, item discount, total), common discount (% or amount), summary, checkout (account, method, budget, date,
+  optional installments). The cart is kept in the browser (`localStorage`, key per user) until checkout.
+- Checkout posts to the existing `POST /js-request/payment/purchase` with `item_list[].unit_type` and
+  `common_discount {type, value}`, so money still goes through `recordPayment()`.
+- *Decision:* the common discount is **shared across the items** in proportion to their price after their own
+  discounts (`PurchaseService::spreadDiscount`; the rounding cents go to the largest lines). Each `item` row then holds
+  its full discount and still adds up (original - discount = final), and reports need no new column.
+  `cart.js` does the same maths, so the screen shows what is saved.
+- Units: `PurchaseService::$cartUnitTypes` (pcs, kg, g, l, ml, m, pack, box, bottle, dozen). pcs/pack/box/bottle take
+  whole numbers only. Quantities now keep **3 decimals** on the server (`toQuantity`, was 2 through `toAmount`), so
+  0.125 kg is stored as typed; `transaction/purchase.js` rounds the same way.
+- Every purchase (cart or old form) updates the saved items for that shop: last price, use count, unit (the old
+  form sends no unit, so the saved unit is kept).
+- Also fixed in the old purchase form (`transaction/purchase.js`): one calculation for the shown total and the items sent, so the
+  "item total does not match" error no longer happens; typing a price before the name no longer clears it.
+- Migration **`2026_12_14_shopping_cart.sql`**: `item.unittype`, table `shopitem` (+ trigger), seed from past purchases.
+  **Not yet run on the live database.** Until it runs, the cart works but nothing is remembered and units are not stored.
+- Error ids **0101** (unknown unit), **0102** (whole-number unit), **0103** (common discount), **0104** (migration
+  missing), **0105** (item name / price / duplicate), **0106** (saved item not found).
+- **Verified:** 3,000 random carts give the same common discount, shares and totals in `cart.js` and PHP; 400 of them
+  through `purchaseInitProcess` in a rolled-back transaction, 0 rejected. Migration run twice on a scratch copy of the
+  database (MySQL 8), then saved-item save / edit / delete / revive / ownership checks and the page render, scratch copy
+  dropped. **Not verified:** the page in a real browser.
+
 ## 2026-12-01 — "Due section disabled": stale scripts and greyed amount boxes (not committed)
 
 - On the user's live page the Dues tab worked: no JS errors, nothing disabled. The likely causes:

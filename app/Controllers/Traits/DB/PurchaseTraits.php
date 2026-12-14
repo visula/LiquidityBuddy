@@ -75,11 +75,42 @@ trait PurchaseTraits{
             'ItemlDiscountAmount'   => 'discountamount',
             'ItemFinalPrice'        => 'finalprice',
             'ItemUnits'             => 'units',
+            'ItemUnitType'          => 'unittype',
             'ItemUnitPrice'         => 'unitprice'
         ];
         
         $this->foreignKeys = [
             'PurchaseSessionID' => 'purchase'
+        ];
+    }
+
+    # Shop Item (saved items for the Shopping cart) Table Structure assigned
+    public function shopitemStructure()
+    {
+        $this->table = 'shopitem';
+
+        $this->primaryKeys = [
+            'ShopItemID'        => 'id',
+            'ShopItemSessionID' => 'sessionid'
+        ];
+
+        $this->allKeys = [
+            'ShopItemID'                => 'id',
+            'ShopItemSessionID'         => 'sessionid',
+            'UserSessionID'             => 'usersessionid',
+            'ShopSessionID'             => 'shopsessionid',
+            'ShopItemName'              => 'name',
+            'ShopItemUnitType'          => 'unittype',
+            'ShopItemLastUnitPrice'     => 'lastunitprice',
+            'ShopItemUseCount'          => 'usecount',
+            'ShopItemStatus'            => 'status',
+            'ShopItemCreatedDateTime'   => 'createddatetime',
+            'ShopItemUpdatedDateTime'   => 'updateddatetime'
+        ];
+
+        $this->foreignKeys = [
+            'UserSessionID' => 'user',
+            'ShopSessionID' => 'shop'
         ];
     }
 

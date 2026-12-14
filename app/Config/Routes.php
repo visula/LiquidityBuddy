@@ -79,6 +79,11 @@ $routes->post('/js-request/payment/settle-actual', 'PlanController::settleActual
 // Several dues settled item by item, each with its own amount (one payment per due)
 $routes->post('/js-request/payment/settle-items', 'PlanController::settleItems');
 
+// Shopping cart: saved shop items with units, common discount, checkout through /js-request/payment/purchase
+$routes->get('/purchase/cart', 'CartController::cartPage');
+$routes->post('/js-request/shop-item/save', 'CartController::saveShopItem');
+$routes->post('/js-request/shop-item/delete', 'CartController::deleteShopItem');
+
 // Account wise payment methods + payment ledger
 $routes->get('/payment-method/list', 'PaymentController::paymentMethodPage');
 $routes->get('/payment/history', 'PaymentController::paymentHistoryPage');

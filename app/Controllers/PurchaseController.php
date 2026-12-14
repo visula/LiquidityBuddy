@@ -91,9 +91,11 @@ class PurchaseController extends PurchaseService
         $description = ($description !== '') ? $description : 'Purchase';
         $schedule = $this->normaliseSchedule($this->scheduleInput($request_data));
         $items = is_array($request_data['item_list'] ?? null) ? $request_data['item_list'] : [];
+        // Shopping cart: {type: 'percent' | 'amount', value}, shared across the items
+        $commonDiscount = is_array($request_data['common_discount'] ?? null) ? $request_data['common_discount'] : null;
 
-        $result = $this->runAtomic(function () use ($userID, $amount, $description, $schedule, $items, $request_data) {
-            $purchase = $this->purchaseInitProcess($userID, $description, $request_data['shop'], $amount, $items);
+        $result = $this->runAtomic(function () use ($userID, $amount, $description, $schedule, $items, $commonDiscount, $request_data) {
+            $purchase = $this->purchaseInitProcess($userID, $description, $request_data['shop'], $amount, $items, $commonDiscount);
 
             if(isset($purchase['error_id'])){
                 return $purchase;

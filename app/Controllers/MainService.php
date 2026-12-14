@@ -110,6 +110,7 @@ class MainService extends BlueprintService
                     'Link' => '',
                     'SubMenu' => [
                         ['ID' => 'transaction-proccesss', 'Title' => 'New transaction', 'Icon' => 'plus-circle', 'Link' => '/transaction/add'],
+                        ['ID' => 'purchase-cart', 'Title' => 'Shopping cart', 'Icon' => 'cart3', 'Link' => '/purchase/cart'],
                         ['ID' => 'recurring-list', 'Title' => 'Recurring', 'Icon' => 'arrow-repeat', 'Link' => '/recurring/list'],
                         ['ID' => 'payment-history', 'Title' => 'Payment history', 'Icon' => 'clock-history', 'Link' => '/payment/history'],
                         ['ID' => 'cashflow', 'Title' => 'Cash flow', 'Icon' => 'graph-up', 'Link' => '/payment/cashflow'],

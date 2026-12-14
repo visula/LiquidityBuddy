@@ -17,154 +17,149 @@ $(document).ready(function(){
         $(this).val(LB.amountValue($(this).val()));
     });
 
+    function round2(value){
+        return Math.round((value + Number.EPSILON) * 100) / 100;
+    }
+
+    /**
+     * Reads every item row and computes its line total exactly like PurchaseService:
+     * original = round(units * unit price, 2), final = original - discount.
+     * The on-screen total and the submitted item list both come from here, so they always match.
+     */
+    function readItems(){
+        var items = [];
+
+        $('#dataTable tbody tr.item-row').each(function(){
+            var $row = $(this);
+            var name = $.trim($row.find('.item-name').val());
+            // Quantities keep up to 3 decimals, as the server does (PurchaseService::toQuantity)
+            var units = LB.amountValue($row.find('.item-units').val());
+            units = units > 0 ? Number(Math.round(Number(units + 'e3')) + 'e-3') : units;
+            var unitPrice = LB.amountValue($row.find('.item-unit-price').val());
+            var discount = LB.amountValue($row.find('.item-discount').val());
+
+            if ($row.find('.discount-per-unit').is(':checked')) {
+                discount = discount * units;
+            }
+            discount = round2(discount);
+
+            var original = round2(units * unitPrice);
+            var error = '';
+
+            if (name === '' && (original > 0 || discount > 0)) {
+                error = '* Name is required';
+            } else if (discount > original) {
+                error = '* Discount is larger than the price (' + LB.money(original) + ')';
+            }
+
+            var final = error ? 0 : round2(original - discount);
+
+            items.push({
+                $row: $row,
+                name: name,
+                units: units,
+                unit_price: unitPrice,
+                discount: discount,
+                final: final,
+                error: error,
+                empty: name === '' && original === 0 && discount === 0
+            });
+        });
+
+        return items;
+    }
+
+    function refreshItems(){
+        var total = 0;
+
+        readItems().forEach(function(item){
+            var $error = $('#error-msg-' + item.$row.data('row'));
+            $error.find('.error').text(item.error);
+            $error.toggleClass('d-none', item.error === '');
+
+            item.$row.find('.item-line-total').text(LB.money(item.final));
+            total += item.final;
+        });
+
+        total = round2(total);
+        $('#purchase-error').addClass('d-none');
+        $('#purchase #amount').val(LB.money(total));
+        $('#purchase #partialamount').val(LB.money(total));
+    }
+
     $('#additem').on('change', function(){
         if ($(this).is(':checked')) {
             $('#item-list').removeClass('d-none');
-            $('#purchase #amount').attr('disabled',true);
-            updateTotalAmount();
-            
+            $('#purchase #amount').prop('disabled', true);
+            refreshItems();
         } else {
             $('#item-list').addClass('d-none');
-            $('#purchase #amount').attr('disabled',false);
+            $('#purchase #amount').prop('disabled', false);
         }
     });
 
     var rowCount = 0;
 
-    $('#addRowBtn').on('click', function() {
+    $('#addRowBtn').on('click', function(e) {
+        e.preventDefault();
         rowCount++;
         var newRow = `
-            <tr id="table-row-${rowCount}">
-                <td><input type="text" id="name-${rowCount}" data-index-id="${rowCount}" class="form-control item-name" placeholder="Name"></td>
-                <td><input type="text" id="units-${rowCount}" class="form-control item-units" placeholder="Units" value="1"></td>
-                <td><input type="text" id="unit-price-${rowCount}" class="form-control item-unit-price" placeholder="Unit Price" value="0.00"></td>
-                <td>
-                    <input type="checkbox" id="discount-per-unit-${rowCount}" class="form-check-input discount-per-unit" value="discount-per-unit">
-                </td>
-                <td><input type="text" id="discount-${rowCount}" class="form-control item-discount" placeholder="Discount" value="0.00"></td>
-                <td><button data-handle-row="${rowCount}" data-final-price-${rowCount}="0.00" id="removeRowBtn-${rowCount}" class="final-price btn btn-danger removeRowBtn">Remove</button></td>
+            <tr class="item-row" id="table-row-${rowCount}" data-row="${rowCount}">
+                <td><input type="text" class="form-control item-name" placeholder="Name"></td>
+                <td><input type="text" class="form-control item-units" placeholder="Units" value="1"></td>
+                <td><input type="text" class="form-control item-unit-price" placeholder="Unit Price" value="0.00"></td>
+                <td><input type="checkbox" class="form-check-input discount-per-unit" value="discount-per-unit"></td>
+                <td><input type="text" class="form-control item-discount" placeholder="Discount" value="0.00"></td>
+                <td class="item-line-total text-end">0.00</td>
+                <td><button type="button" data-handle-row="${rowCount}" class="btn btn-danger removeRowBtn">Remove</button></td>
             </tr>
             <tr class="d-none" id="error-msg-${rowCount}">
-                <td colspan="6"><span class="error"></span></td>
+                <td colspan="7"><span class="error"></span></td>
             </tr>
         `;
         $('#dataTable tbody').append(newRow);
+        $(`#table-row-${rowCount} .item-name`).trigger('focus');
     });
 
-    $(document).on('input', '.item-units, .item-unit-price, .item-discount, .discount-per-unit', function() {
-        calculateItemList();
-    }).on('focusout','.item-name',function(){
-        var index = $(this).data('index-id');
-        if($(this).val() == ''){
-            $(`#error-msg-${index} .error`).text('* Name is required');
-            $(`#error-msg-${index}`).removeClass('d-none');
-            $(`#units-${index}`).val('1');
-            $(`#unit-price-${index}`).val('0.00');
-            $(`#discount-${index}`).val('0.00');
-            return;
-        }
-        $(`#error-msg-${index}`).addClass('d-none');
-
-    });
-
-    function calculateItemList(){
-        var units = 0;
-        var unitPrice = 0;
-        var discount = 0;
-        var finalPrice = 0;
-
-        for (let index = 1; index <= rowCount; index++) {
-            if($(`#name-${index}`).val() == ''){
-                $(`#error-msg-${index} .error`).text('* Name is required');
-                $(`#error-msg-${index}`).removeClass('d-none');
-                $(`#units-${index}`).val('1');
-                $(`#unit-price-${index}`).val('0.00');
-                $(`#discount-${index}`).val('0.00');
-                continue;
-            }
-            units = LB.amountValue($(`#units-${index}`).val());
-            unitPrice = LB.amountValue($(`#unit-price-${index}`).val());
-            discount = LB.amountValue($(`#discount-${index}`).val());
-
-            if($(`#discount-per-unit-${index}`).is(':checked')){
-                discount = (discount * units);
-            }
-
-            if((units * unitPrice) < discount){
-                $(`#discount-${index}`).val(0);
-                discount = 0;
-            }
-            finalPrice = (units * unitPrice) - discount;
-
-            $(`#removeRowBtn-${index}`).attr('data-final-price', finalPrice.toFixed(2));
-                    
-            updateTotalAmount();
-        }
-    }
-
-    function updateTotalAmount(){
-        var totalAmount = 0;
-        var today = new Date(); 
-
-        // Loop through each final price element and sum them
-        $('.final-price').each(function() {
-            totalAmount += parseFloat($(this).attr('data-final-price')) || 0;
-        });
-
-        // Update the input with id 'amount'
-        $('#purchase-error').addClass('d-none');
-        $('#purchase #amount').val(totalAmount.toFixed(2));
-        $('#purchase #partialamount').val(totalAmount.toFixed(2));
-    }
+    $(document).on('input change', '.item-name, .item-units, .item-unit-price, .item-discount, .discount-per-unit', refreshItems);
 
     $('#purchase-btn').on('click',function(){
         var item_list = [];
-        var item = [];
-        
+
+        if ($('#additem').is(':checked')) {
+            refreshItems();
+            var items = readItems();
+            var invalid = items.filter(function(item){ return item.error !== ''; });
+
+            if (invalid.length > 0) {
+                $('#common-error').text('* Please fix the item list before purchasing');
+                $('#common-error').removeClass('d-none');
+                return;
+            }
+
+            items.forEach(function(item){
+                if (item.empty || item.final === 0 && item.discount === 0) {
+                    return;
+                }
+                item_list.push({
+                    'name': item.name,
+                    'units': item.units,
+                    'unit_price': item.unit_price,
+                    'discount': item.discount
+                });
+            });
+
+            if (item_list.length === 0) {
+                $('#common-error').text('* Add at least one item, or untick Add Items');
+                $('#common-error').removeClass('d-none');
+                return;
+            }
+        }
+
         if($('#purchase #amount').val() == '' || LB.amountValue($('#purchase #amount').val()) <= 0){
             $('#common-error').text('* Amount should be larger than 0');
             $('#common-error').removeClass('d-none');
             return;
-        }
-
-        var name = '';
-        var units = 0;
-        var unit_price = 0;
-        var discount = 0;
-
-        if($('#additem').is(':checked')){
-            for (let index = 1; index <= rowCount; index++) {
-                if($(`#name-${index}`).val() == ''){
-                    continue;
-                }
-
-                name = $(`#name-${index}`).val();
-                units = LB.amountValue($(`#units-${index}`).val());
-                unit_price = LB.amountValue($(`#unit-price-${index}`).val());
-                discount = LB.amountValue($(`#discount-${index}`).val());
-
-                if($(`#discount-per-unit-${index}`).is(':checked')){
-                    discount = (discount * units);
-                }
-            
-                finalPrice = (units * unit_price) - discount;
-
-                if(finalPrice == 0 && discount == 0){
-                    continue;
-                }
-
-                item = {
-                    'name': name,
-                    'units': units,
-                    'unit_price': unit_price,
-                    'discount' : discount
-                };
-
-                item_list.push(item);
-
-                item = [];
-
-            }
         }
 
         var schedule = LB.Schedule.readBlock();
@@ -189,9 +184,9 @@ $(document).ready(function(){
     // Handle the remove button
     $('#dataTable').on('click', '.removeRowBtn', function() {
         var row_id = $(this).data('handle-row');
-        
+
         $(`#table-row-${row_id}`).remove();
         $(`#error-msg-${row_id}`).remove();
-        updateTotalAmount();
+        refreshItems();
     });
 });

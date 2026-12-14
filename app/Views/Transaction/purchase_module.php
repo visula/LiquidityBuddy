@@ -2,6 +2,7 @@
 <script type="text/javascript" charset="utf8" src="<?= base_url('assets/js/transaction/purchase.js') ?>"></script>
 <div class="mb-3 transaction-type-list d-none" id="purchase">
     <h3>Purchase Transaction</h3>
+    <p class="text-muted">Buying several items? Use the <a href="<?= base_url('purchase/cart') ?>"><i class="bi bi-cart3"></i> Shopping cart</a>: saved items per shop, units and one discount for the whole bill.</p>
     <div class="form">
         <div class="mb-3 d-flex row">
             <div class="col-12 mb-3">
@@ -37,6 +38,7 @@
                                 <th>Unit Price</th>
                                 <th>Discount Per Unit</th>
                                 <th>Discount</th>
+                                <th class="text-end">Line Total</th>
                                 <th></th>
                             </tr>
                         </thead>
@@ -45,7 +47,7 @@
                         </tbody>
                         <tfoot>
                             <tr>
-                                <td colspan="5"><button id="addRowBtn" class="btn btn-primary">Add Row</button></td>
+                                <td colspan="7"><button type="button" id="addRowBtn" class="btn btn-primary">Add Row</button></td>
                             </tr>
                         </tfoot>
                     </table>

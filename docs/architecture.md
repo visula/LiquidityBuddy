@@ -167,6 +167,18 @@ Design notes: [PAYMENT_METHODS.md](PAYMENT_METHODS.md), [BANK_RATES.md](BANK_RAT
   `transaction` (transfers excluded), planned dues and expected income per month, and
   `dueHandling` (overdue, this month, next month, later). Shown at `/payment/cashflow`.
 
+### 6b. Shopping cart (added 2026-12-14)
+
+- **Page** `/purchase/cart` (`CartController` extends `PurchaseService`): pick a shop, add saved or new items with a
+  unit, quantity, unit price and item discount, give a common discount (% or amount) and check out. The cart is kept
+  in the browser (`localStorage`) until checkout.
+- **Checkout** posts to `/js-request/payment/purchase` (the same path as the purchase form) with `item_list[].unit_type`
+  and `common_discount`. `purchaseInitProcess` shares the common discount across the items (`spreadDiscount`), so each
+  `item` row holds its whole discount. `cart.js` repeats the maths; keep the two in step.
+- **Saved items** (`shopitem`, one per user + shop + name): updated by every purchase (`rememberShopItems`), managed at
+  `/js-request/shop-item/save` and `/delete`. Needs migration `2026_12_14_shopping_cart.sql`; `cartReady()` checks for it
+  and the cart works without it (nothing is remembered).
+
 ### 6a. Transaction summaries and paging (added 2026-11-30)
 
 - **`transactionsummary`** (one row per account) and **`transactionmonthlysummary`** (one row per
