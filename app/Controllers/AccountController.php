@@ -2,7 +2,7 @@
 
 namespace App\Controllers;
 
-class AccountController extends AccountService
+class AccountController extends PaymentService
 {
 
     // Account Page initation function
@@ -16,10 +16,14 @@ class AccountController extends AccountService
             die;
         }
 
+        // Post recurring transactions (salary, rent ...) that fell due since the last visit
+        $this->postDueRecurring($this->userAccess());
+        $this->postDueInterest($this->userAccess());
+
         $data = [
             'StoredText' => [
-                'Header' => 'Main Menu',
-                'ScreenTitle' => 'User Login',
+                'Header' => 'Dashboard',
+                'ScreenTitle' => 'Dashboard',
                 'ErrorStatus' => 'Error Status: ',
             ]
         ];
@@ -32,11 +36,10 @@ class AccountController extends AccountService
         // $this->limit = 0;
 
         // TODO:: Error Handling Method
+        // No accounts yet (e.g. a new user): start on Add Account. Sign-up already
+        // created a Default account group; Add Account sends users without one to Account Groups.
         if(isset($accountDetails['error_id'])){
-
-            // TODO:: Change the route the accout create URL
-            return $this->errorHandleLogAndPageRedirection($accountDetails, $this->init_trigger_url);
-            return redirect()->to(base_url('/account/group'))->with('msg', $accountDetails['error_message']);
+            return redirect()->to(base_url('/account/add'))->with('msg', $accountDetails['error_message']);
         }
 
         if(!isset($accountDetails[0])){
@@ -177,27 +180,21 @@ class AccountController extends AccountService
         ];
 
         $data['paymentPlan'] = $this->periodic;
+        $data['paymentMethodInfo'] = $this->paymentMethodList($this->userAccess());
+        $data['accountMeta'] = $this->accountTypeMap($this->userAccess());
+        $data['transactionInfo']['paymentMethodMap'] = $this->paymentMethodMap($this->userAccess());
 
         $data['external_trans_content'] = view('Transaction/external_trans_module', $data);
         if(isset($data['accountInfo']['accounts'][1])){
             $data['internal_trans_content'] = view('Transaction/internal_trans_module', $data);
         }else{
-            $data['internal_trans_content'] = "<div clasa='transaction-type-list' id='internal'><h3> Need more than one account to make internal transaction </h3></div>";
+            $data['internal_trans_content'] = "<div class='transaction-type-list d-none' id='internal'><h3> Need more than one account to make internal transaction </h3></div>";
         }
 
-        $response = $this->duedSettlementList($this->userAccess());
+        $data['outstandingDues'] = $this->outstandingPayables($this->userAccess());
 
-        // TODO:: Error Handling Method
-        if(isset($response['error_id'])){
-            $response = [];
-        }
-
-        $duedSettlements['unpaidList'] = $response;
-
-        // var_dump($duedSettlements);
-        // die;
         $data['income_trans_content'] = view('Transaction/income_trans_module', $data);
-        $data['dued_trans_content'] = view('Transaction/dued_trans_module', $duedSettlements);
+        $data['dued_trans_content'] = view('Transaction/dued_trans_module', $data);
         $data['other_trans_content'] = view('Transaction/other_trans_module', $data);
         $data['purchase_content'] = view('Transaction/purchase_module', $data);
         $data['account_list_content'] = view('Account/commonModule/account_info_module', $data['accountInfo']);
@@ -219,8 +216,8 @@ class AccountController extends AccountService
 
         $data = [
             'StoredText'=>[
-                'Header' => 'Login Details',
-                'ScreenTitle' => 'User Login',
+                'Header' => 'Transactions',
+                'ScreenTitle' => 'Transactions',
                 'ErrorStatus' => 'Error Status: ',
             ]
         ];
@@ -240,116 +237,59 @@ class AccountController extends AccountService
         return view('Transaction/list', $data);
     }
 
+    /**
+     * POST /js-request/account/transferred - deposit (cash -> bank), withdrawal
+     * (bank -> cash) or transfer between two of the user's accounts, plus the
+     * bank's charge for the channel used (channel, fee = override or '' for the listed charge).
+     */
     public function internalTransaction()
     {
+        $userID = $this->apiUser();
+
+        if($userID === null){
+            return $this->apiUnauthorised();
+        }
+
         $request_data = $this->handlePOSTBodyDataList();
 
-        // passing parameters --> (amount [required], transaction_type [required], from_account [required], to_account [required])
+        // passing parameters --> (amount [required], from_account [required], to_account [required], budget [required])
         $requiredParameters = $this->handleRequiredParameters($request_data, ['amount', 'from_account', 'to_account','budget']);
 
         if(isset($requiredParameters['error_id'])){
-            return $requiredParameters;
+            return $this->apiError($requiredParameters);
         }
 
-        $amount = $request_data['amount'];
-        $transaction_type = 'expense';
-        $from_account = $request_data['from_account'];
-        $to_account = $request_data['to_account'];
-        $budget = $request_data['budget'];
+        $result = $this->internalTransfer($userID, $request_data);
 
-        
-        if($amount <= 0){
-            $response = [
-                'data' => [
-                    'success'  => false,
-                    'response' => 'The transaction amount cannot be zero'
-                ]
-            ];
-
-            echo json_encode($response['data']);
-            exit;
+        if(isset($result['error_id'])){
+            return $this->apiError($result);
         }
 
-        // Automated Description for branches to create a user friendly narration for both transaction
-        // TODO:: link user default user
-        $fromAccountName = $this->getAccountName($this->userAccess(), $from_account);
+        $label = ['DEPOSIT' => 'Deposit recorded', 'WITHDRAWAL' => 'Withdrawal recorded'][$result['data']['Kind']] ?? 'Transfer recorded';
 
-        if(isset($fromAccountName['error_id'])){
-            // $response = [
-            //     'data' => [
-            //         'success'  => false,
-            //         'response' => 'Failure with the account details, Please check the account or refresh and retry.'
-            //     ]
-            // ];
+        return $this->apiResult($result, $label . ($result['data']['Fee'] > 0 ? ' with a bank charge of ' . number_format($result['data']['Fee'], 2) : ''));
+    }
 
-            $this->errorHandleforAPIResponses($fromAccountName);
+    /** POST /js-request/account/transfer/quote  (from_account, to_account, amount, channel, payment_date) */
+    public function internalTransferQuote()
+    {
+        $userID = $this->apiUser();
+
+        if($userID === null){
+            return $this->apiUnauthorised();
         }
 
-        // TODO:: link user default user
-        $toAccountName = $this->getAccountName($this->userAccess(), $to_account);
+        $request_data = $this->handlePOSTBodyDataList();
+        $quote = $this->transferQuote(
+            $userID,
+            $request_data['from_account'] ?? '',
+            $request_data['to_account'] ?? '',
+            $request_data['amount'] ?? 0,
+            (string) ($request_data['channel'] ?? ''),
+            (string) ($request_data['payment_date'] ?? '')
+        );
 
-        if(isset($toAccountName['error_id'])){
-            $this->errorHandleforAPIResponses($toAccountName);
-        }
-
-        $fromDescription = 'Transferred from '.$fromAccountName;
-        $toDescription = 'Transferred to '.$toAccountName;
-        $needBalanceCheckAccID = $from_account;
-        // ---End Automated Description
-
-        // Account Balance Validation handle functionality
-        // TODO:: link user default user
-        $accBalAccount = $this->getAccountCurrentBalance($this->userAccess(), $needBalanceCheckAccID);
-
-        if(isset($accBalAccount['error_id'])){
-            $this->errorHandleforAPIResponses($accBalAccount);
-        }
-
-        if($accBalAccount < $amount){
-            // return $accBalAccount;
-
-            $errorResponse = [
-                'error_id' => '0019',
-                'category' => 'Data_Issue',
-                'error_category' => 'Account Balance',
-                'error_message' => 'The amount entered is larger than the amount in account. Plesae check and rectify.',
-            ];
-
-            $this->errorHandleforAPIResponses($errorResponse);
-        }
-        // ---End Account Balance Validation handle functionality
-
-        // TODO:: link user default user
-        $fromTransactionChanges = $this->transactionInitProccess($this->userAccess(),$fromDescription, $amount, $transaction_type, $from_account, $budget);
-
-        if(isset($fromTransactionChanges['error_id'])){
-            $this->errorHandleforAPIResponses($fromTransactionChanges);
-        }
-
-        $type = /*($transaction_type == 'income') ? 'expense' :*/ 'income';
-
-        // TODO:: link user default user
-        $toTransactionChanges = $this->transactionInitProccess($this->userAccess(), $toDescription, $amount, $type, $to_account, $budget);
-
-        if(isset($toTransactionChanges['error_id'])){
-            $this->errorHandleforAPIResponses($toTransactionChanges);
-            // return $toTransactionChanges;
-        }
-
-        $response = [
-            'data' => [
-                'success'  => true,
-                'response' => 'Successfully tranferred to accounts',
-                'data' => [
-                    'fromTransactionChanges' => $fromTransactionChanges,
-                    'toTransactionChanges' => $toTransactionChanges
-                    ]
-            ],
-            'code' => 200
-        ];
-
-        echo json_encode($response['data']);
-        exit;
+        return $this->apiResult(isset($quote['error_id']) ? $quote : ['success' => true, 'data' => $quote], 'Quote');
     }
 
     public function addAccount()
@@ -366,8 +306,8 @@ class AccountController extends AccountService
 
         $data = [
             'StoredText' => [
-                'Header' => 'Add New Account',
-                'ScreenTitle' => 'User Login',
+                'Header' => 'Accounts',
+                'ScreenTitle' => 'Accounts',
                 'ErrorStatus' => 'Error Status: ',
             ]
         ];
@@ -379,6 +319,10 @@ class AccountController extends AccountService
         $accountGroupDetails = $this->activeAccountGroupsListAccessModule($this->userAccess());
         // $this->limit = 0;
 
+        // An account needs a group: without any, create one first
+        if(isset($accountGroupDetails['error_id'])){
+            return redirect()->to(base_url('/account/group'))->with('status', 'Create an account group before adding accounts.');
+        }
 
         if(!isset($accountGroupDetails[0])){
             $accountGroupsInfo[] = $accountGroupDetails;
@@ -386,6 +330,14 @@ class AccountController extends AccountService
             $accountGroupsInfo = $accountGroupDetails;
         }
         $data['accountGroupDetails'] = $accountGroupsInfo;
+        $data['methodTypes'] = $this->paymentMethodTypes;
+
+        // Account type + bank product (with its charges) for the new account
+        $bank = new \App\Libraries\BankRateSync();
+        $bank->syncIfStale();
+        $data['accountTypes'] = \App\Libraries\BankRateSync::ACCOUNT_TYPES;
+        $data['bankProducts'] = $bank->products();
+        $data['productFees'] = $bank->fees(array_column($data['bankProducts'], 'sessionid'));
 
         // TODO:: link user default user
         // $this->limit = 0;
@@ -424,43 +376,87 @@ class AccountController extends AccountService
 
     public function createAccount()
     {
+        $userID = $this->apiUser();
+
+        if($userID === null){
+            return $this->apiUnauthorised();
+        }
+
         $request_data = $this->handlePOSTBodyDataList();
 
-        // passing parameters --> (amount [required], transaction_type [required], from_account [required], to_account [required])
+        // passing parameters --> (accountName [required], groupID [required], amount [required])
         $requiredParameters = $this->handleRequiredParameters($request_data, ['accountName', 'groupID', 'amount']);
 
         if(isset($requiredParameters['error_id'])){
-            return $requiredParameters;
+            return $this->apiError($requiredParameters);
         }
 
-        $accountName = $request_data['accountName'];
+        $accountName = trim((string) $request_data['accountName']);
         $groupID = $request_data['groupID'];
-        $amount = $request_data['amount'];
+        $amount = $this->toAmount($request_data['amount']);
 
-        // TODO:: link user default user
-        $accountCreation = $this->accountInitProccess($this->userAccess(), $accountName, $groupID, $amount);
-
-        if(isset($accountCreation['error_id'])){            
-            $response = $this->errorHandleforAPIResponses($accountCreation);
-            echo $response;
-            exit;
-            // return $accountCreation;
+        if($accountName === '' || $amount === null || $amount < 0 || !$this->isSessionID($groupID)){
+            return $this->apiError($this->paymentError('0045', 'Account', 'Account name, group and a zero or positive opening amount are required.'));
         }
 
-        $response = [
-            'data' => [
-                'success'  => true,
-                'response' => 'Successfully created account',
-                'data' => [
-                    'accountCreation' => $accountCreation
-                    ]
-            ],
-            'code' => 200
+        // Every account gets a default payment method (cash, card, bank transfer ...)
+        $methodType = strtoupper((string) ($request_data['method_type'] ?? 'CASH'));
+        $methodType = isset($this->paymentMethodTypes[$methodType]) ? $methodType : 'CASH';
+        $methodInput = [
+            'name'         => trim((string) ($request_data['method_name'] ?? '')) ?: $this->paymentMethodTypes[$methodType],
+            'type'         => $methodType,
+            'reference'    => $request_data['method_reference'] ?? '',
+            'credit_limit' => $request_data['credit_limit'] ?? '0',
+            'is_default'   => true,
         ];
 
-        echo json_encode($response['data']);
-        exit;
+        // What kind of account it is, and the bank product it is (savings, current ...)
+        $accountType = strtoupper((string) ($request_data['account_type'] ?? 'OTHER'));
+        $accountType = isset(\App\Libraries\BankRateSync::ACCOUNT_TYPES[$accountType]) ? $accountType : 'OTHER';
+        $productID = ($accountType === 'CASH') ? '' : trim((string) ($request_data['bank_product_id'] ?? ''));
+        $bankName = (string) ($request_data['bank_name'] ?? '');
+        $autoInterest = filter_var($request_data['auto_interest'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+        if($productID !== ''){
+            $product = $this->isSessionID($productID) ? (new \App\Libraries\BankRateSync())->product($productID) : null;
+
+            if($product === null || $product['status'] !== 'A'){
+                return $this->apiError($this->paymentError('0063', 'Bank Product', 'That bank product is not available any more. Refresh the rates and pick another.'));
+            }
+
+            if($product['producttype'] !== $accountType && in_array($accountType, \App\Libraries\BankRateSync::BANK_ACCOUNT_TYPES, true)){
+                return $this->apiError($this->paymentError('0067', 'Bank Product', 'The bank product is a ' . strtolower(\App\Libraries\BankRateSync::TYPES[$product['producttype']] ?? 'different') . ' product; pick one that matches the account type.'));
+            }
+        }
+
+        $result = $this->runAtomic(function () use ($userID, $accountName, $groupID, $amount, $methodInput, $accountType, $productID, $bankName, $autoInterest) {
+            $accountCreation = $this->accountInitProccess($userID, $accountName, $groupID, $amount);
+
+            if(isset($accountCreation['error_id'])){
+                return $accountCreation;
+            }
+
+            $accountID = $accountCreation['AccountSessionID'];
+            $method = $this->paymentMethodCreateProccess($userID, $accountID, $methodInput);
+
+            if(isset($method['error_id'])){
+                return $method;
+            }
+
+            if($productID !== ''){
+                $link = $this->linkAccountProduct($userID, $accountID, $productID, $autoInterest);
+
+                if(isset($link['error_id'])){
+                    return $link;
+                }
+            }
+
+            $this->saveAccountType($userID, $accountID, $accountType, $bankName);
+
+            return ['success' => true, 'data' => ['accountCreation' => $accountCreation, 'paymentMethod' => $method]];
+        });
+
+        return $this->apiResult($result, 'Successfully created account');
     }
 
     public function accountPage($account_id)
@@ -473,50 +469,67 @@ class AccountController extends AccountService
             die;
         }
 
-        $data = [];
+        // Post recurring transactions (salary, rent ...) that fell due since the last visit
+        $this->postDueRecurring($this->userAccess());
+        $this->postDueInterest($this->userAccess());
+
+        $userID = $this->userAccess();
+
+        // The account must be the user's own; an account without transactions still opens
+        $account = $this->accountWithProduct($userID, $account_id);
+
+        if(isset($account['error_id'])){
+            return redirect()->to(base_url('/account/list'))->with('status', $account['error_message']);
+        }
 
         $data = [
             'StoredText' => [
-                'Header' => 'Account Page',
-                'ScreenTitle' => 'Account List',
+                'Header' => $account['AccountName'],
+                'ScreenTitle' => $account['AccountName'],
                 'ErrorStatus' => 'Error Status: ',
             ]
         ];
 
         $data['Head'] = $this->commonHead();
-        $data['CurrentID'] = 'account-list';
+        $data['CurrentID'] = $account_id; // highlights this account under Account List
 
-        // TODO:: link user default user
-        // $this->limit = 10;
-        $response = $this->activeTransactionListAccess($this->userAccess(), $account_id);
-        // $this->limit = 0;
+        $response = $this->activeTransactionListAccess($userID, $account_id);
+        $transaction = $this->rowsOf($response);
 
-        // TODO:: Error Handling Method
-        if(isset($response['error_id'])){
-            // TODO:: Change the route the accout create URL
-            if ($response['error_id'] == '0004') {
-                # code...
-                return redirect()->to(base_url($this->init_trigger_url))->with('msg', 'No transaction for the selected account');
-            }
-            return $this->errorHandleLogAndPageRedirection($response, $this->init_trigger_url);
-        }
-
-        if(!isset($response[0])){
-            $transaction[] = $response;
-        }else{
-            $transaction = $response;
-        }
-        
         $data['transactionInfo'] = [
             'page_limit' => 10,
             'count' => count($transaction),
             'page_count' => ceil(count($transaction) / 10),
             'transactions' => $transaction,
-            'allow_all_accounts' => true
+            'allow_all_accounts' => true,
+            'paymentMethodMap' => $this->paymentMethodMap($this->userAccess())
         ];
 
         $data['transaction_details_container'] = view('Transaction/transaction_details_module', $data['transactionInfo']);
+        $data['accountPaymentMethods'] = $this->paymentMethodList($userID, $account_id);
+        $data['accountID'] = $account_id;
+        $data['account'] = $account;
 
+        // Bank product, rate, a better offer of the same type, interest due
+        $bank = new \App\Libraries\BankRateSync();
+        $bank->syncIfStale();
+        $linked = $account['BankProductSessionID'] ? $bank->product($account['BankProductSessionID']) : null;
+        $data['bankProducts'] = $bank->products();
+        $data['productTypes'] = \App\Libraries\BankRateSync::TYPES;
+        $data['accountTypes'] = \App\Libraries\BankRateSync::ACCOUNT_TYPES;
+        $data['accountFees'] = $linked ? ($bank->fees([$linked['sessionid']])[$linked['sessionid']] ?? []) : [];
+        $data['betterProduct'] = $linked ? $bank->betterThan($linked) : null;
+        $quote = $linked ? $this->interestQuote($userID, $account_id, 'today', $account) : null;
+        $data['interestDue'] = (is_array($quote) && ! isset($quote['error_id'])) ? $quote : null;
+
+        // Quick actions: other accounts (transfer / withdraw), budgets
+        $data['otherAccounts'] = array_values(array_filter($this->rowsOf($this->activeAccountListAccessModule($userID)), static function ($row) use ($account_id) {
+            return $row['AccountSessionID'] !== $account_id;
+        }));
+        $data['cashAccountIDs'] = array_values(array_unique(array_column(array_filter($this->paymentMethodList($userID), static function ($method) {
+            return $method['PaymentMethodType'] === 'CASH';
+        }), 'AccountSessionID')));
+        $data['budgetInfo'] = $this->rowsOf($this->budgetList($userID));
 
         return view('Account/page', $data);
     }
@@ -583,6 +596,8 @@ class AccountController extends AccountService
             // return $accountDelete;
         }
 
+        $this->deactivateAccountPaymentMethods($this->userAccess(), $accountID);
+
         $response = [
             'data' => [
                 'success'  => true,
@@ -609,14 +624,14 @@ class AccountController extends AccountService
 
         $data = [
             'StoredText' => [
-                'Header' => 'Account Group Page',
-                'ScreenTitle' => 'Account Group List',
+                'Header' => 'Account Groups',
+                'ScreenTitle' => 'Account Groups',
                 'ErrorStatus' => 'Error Status: ',
             ]
         ];
 
         $data['Head'] = $this->commonHead();
-        $data['CurrentID'] = 'account-group-list';
+        $data['CurrentID'] = 'account-group';
 
         // TODO:: link user default user
         // $this->limit = 10;
@@ -756,13 +771,13 @@ class AccountController extends AccountService
         $data = [];
         
         $data['StoredText'] = [
-            'Header' => 'Create Budget',
-            'ScreenTitle' => 'Create Budget',
+            'Header' => 'Budgets',
+            'ScreenTitle' => 'Budgets',
             'ErrorStatus' => 'Error Status: ',
         ];
 
         $data['Head'] = $this->commonHead();
-        $data['CurrentID'] = 'create-new-budget';
+        $data['CurrentID'] = 'budget-proccesss';
 
         $this->limit = 10;
         $response = $this->budgetList($this->userAccess());
@@ -786,6 +801,11 @@ class AccountController extends AccountService
                 $budgets = $response;
             }
 
+            // Spent / left in the current period (the Default budget is the unplanned pool, not limited)
+            foreach ($budgets as $key => $budget) {
+                $budgets[$key]['Usage'] = $this->budgetUsage($this->userAccess(), $budget, date('Y-m-d'));
+            }
+
             $data['budgetInfo'] = [
                 'page_limit' => 10,
                 'count' => count($budgets),
@@ -798,74 +818,75 @@ class AccountController extends AccountService
             $data['budget_details_container'] = view('Account/commonModule/budget_details_module', $data['budgetInfo']);
         }
 
+        $data['unplannedIncome'] = $this->unplannedIncome($this->userAccess(), 'M');
+
         return view('Account/create_budget', $data);
     }
 
+    /** POST /js-request/budget/create  (flowchart "Set Up Budget": amount must fit the unplanned income) */
     public function createBudget(){
-        $budgetName = $this->request->getPost('budgetName');
-        $budgetPlan = $this->request->getPost('budgetPlan');
-        $budgetAmount = $this->request->getPost('budgetAmount');
+        $userID = $this->apiUser();
 
-        // TODO:: link user default user
-        $budgetCreation = $this->budgetInitProccess($this->userAccess(), $budgetName, $budgetPlan, $budgetAmount);
-
-        // TODO:: Error Handling Method
-        if(isset($budgetCreation['error_id'])){
-            return $this->errorHandleforAPIResponses($budgetCreation);
+        if($userID === null){
+            return $this->apiUnauthorised();
         }
 
-        $response = [
-            'data' => [
-                'success'  => true,
-                'response' => 'Successfully created budget',
-                'data' => [
-                    'budgetCreation' => $budgetCreation
-                    ]
-            ],
-            'code' => 200
-        ];
+        $request_data = $this->handlePOSTBodyDataList();
 
-        echo json_encode($response['data']);
-        exit;
+        if(strcasecmp(trim((string) ($request_data['budgetName'] ?? '')), 'Default') === 0){
+            return $this->apiError($this->paymentError('0048', 'Budget', 'The name "Default" is reserved for the unplanned income budget.'));
+        }
+
+        $budget = $this->validateBudget($userID, $request_data['budgetName'] ?? '', $request_data['budgetPlan'] ?? '', $request_data['budgetAmount'] ?? '');
+
+        if(isset($budget['error_id'])){
+            return $this->apiError($budget);
+        }
+
+        $budgetCreation = $this->budgetInitProccess($userID, $budget['name'], $budget['periodic'], $budget['amount']);
+
+        return $this->apiResult($budgetCreation, 'Successfully created budget');
     }
 
+    /** POST /js-request/budget/update */
     public function updateBudget(){
+        $userID = $this->apiUser();
+
+        if($userID === null){
+            return $this->apiUnauthorised();
+        }
+
         $request_data = $this->handlePOSTBodyDataList();
 
         $requiredParameters = $this->handleRequiredParameters($request_data, ['budget_id','budget_name','budget_plan','budget_amount']);
 
         if(isset($requiredParameters['error_id'])){
-            return $requiredParameters;
+            return $this->apiError($requiredParameters);
         }
 
         $budgetID = $request_data['budget_id'];
-        $budgetName = $request_data['budget_name'];
-        $budgetPlan = $request_data['budget_plan'];
-        $budgetAmount = $request_data['budget_amount'];
+        $current = $this->budgetRow($userID, $budgetID);
 
-        
-
-        // TODO:: link user default user
-        $budgetUpdate = $this->budgetUpdateProccess($this->userAccess(), $budgetID, $budgetName ,$budgetPlan, $budgetAmount);
-
-        // TODO:: Error Handling Method
-        if(isset($budgetUpdate['error_id'])){
-            return $this->errorHandleforAPIResponses($budgetUpdate);
+        if($current === null){
+            return $this->apiError($this->paymentError('0035', 'Budget', 'The selected budget was not found.'));
         }
 
-        $response = [
-            'data' => [
-                'success'  => true,
-                'response' => 'Successfully updated budget',
-                'data' => [
-                    'budgetUpdate' => $budgetUpdate
-                    ]
-            ],
-            'code' => 200
-        ];
+        $isDefault = $this->isDefaultBudget($current);
+        $renamingToDefault = strcasecmp(trim((string) $request_data['budget_name']), 'Default') === 0;
 
-        echo json_encode($response['data']);
-        exit;
+        if($isDefault !== $renamingToDefault){
+            return $this->apiError($this->paymentError('0048', 'Budget', 'The "Default" budget cannot be renamed, and no other budget can take that name.'));
+        }
+
+        $budget = $this->validateBudget($userID, $request_data['budget_name'], $request_data['budget_plan'], $request_data['budget_amount'], $budgetID);
+
+        if(isset($budget['error_id'])){
+            return $this->apiError($budget);
+        }
+
+        $budgetUpdate = $this->budgetUpdateProccess($userID, $budgetID, $budget['name'], $budget['periodic'], $budget['amount']);
+
+        return $this->apiResult($budgetUpdate, 'Successfully updated budget');
     }
 
     public function deleteBudget(){
